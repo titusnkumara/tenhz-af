@@ -1,4 +1,4 @@
-# af_tenhz: atrial fibrillation detection from a 10 Hz min-max ECG
+# tenhz_af: atrial fibrillation detection from a 10 Hz min-max ECG
 
 A sparse logistic ensemble on rhythm and morphology features of a 10 Hz min-max representation of one ECG lead, with
 a per-recording senior stage (density-valley recalibration, two-state HMM, noise and heart-rate overrides). Trained on
