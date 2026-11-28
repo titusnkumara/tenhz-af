@@ -1,0 +1,38 @@
+# Paper configuration: TiTen detector on the 10 Hz min-max representation, trained on MITDB only, 10 independent seeds.
+# reproduce.py reads this file; build_model.py starts from it and applies your overrides.
+run_name: paper
+workers: 0                       # 0 = all CPU cores but one
+paths: {raw: ../data/raw, store: ../data/store, cache: ../data/cache, results: ../results}   # relative to this file
+
+detector: titen
+detectors:
+  titen:  {kind: external, module: afpipe.tenhz, function: titen,  input: native, args: {}, warmup: true}
+  minel:  {kind: external, module: afpipe.tenhz, function: minel,  input: native, args: {}, warmup: true}
+  fusion: {kind: external, module: afpipe.tenhz, function: fusion, input: native, args: {}, warmup: true}
+
+sparse: {target_hz: 10, chunk_min: 45, band: [8, 25], refractory_s: 0.25, orient_upright: true}
+windows: {beats: 64, noise_mv: 1.0}
+
+databases:
+  mitdb:  {fmt: wfdb, lead: 0, beat_ext: atr}
+  afdb:   {fmt: wfdb, lead: 0, beat_ext: qrs}
+  ltaf:   {fmt: wfdb, lead: 0, beat_ext: qrs, resample_to: 130}
+  nsrdb:  {fmt: wfdb, lead: 0, beat_ext: atr, all_atr_beats: true, resample_to: 130}
+  shdb:   {fmt: wfdb, lead: 0, beat_ext: qrs}                       # lead 0 = ECG1 (CC5); 1 = ECG2 (NASA)
+  sph:    {fmt: sph, csv_rule: sph, fs: 200, gain: 1000, lead: 0,
+           records: [afdata, afdata1, afdata2, afdata3]}           # afdata4 is a sample-identical copy of afdata: dropped
+  sphdb:  {fmt: sph, csv_rule: sphdb, fs: 200, gain: 1000, lead: 1,
+           records: [af1, af2, af3, af4, af5, af6, af7, af8, af9, af10, af11, af12, af13, af14, af15, af16, af17, af18, af19, afdata0]}
+  iridia: {fmt: iridia, fs: 200, lead: 0, metadata: ../data/raw/iridia/iridia-af-metadata-v1.0.1.csv}   # patient ids
+  lithuania: {fmt: lithuania, fs: 500, gain: 1000, resample_to: 250, ingest_workers: 2}
+  nstdb:  {fmt: wfdb, lead: 0, beat_ext: atr,
+           records: [118e24, 118e18, 118e12, 118e06, 118e00, 118e_6, 119e24, 119e18, 119e12, 119e06, 119e00, 119e_6]}
+  cinc2017: {fmt: cinc, fs: 300, gain: 1000}
+
+train: [mitdb]
+test: [afdb, ltaf, shdb, sph, sphdb, iridia, lithuania, nsrdb]
+seeds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+ensemble: {n_juniors: 100, bag: [8, 12], max_af: 160, max_nonaf: 160, nonaf_if_no_af: 120, val_frac: 0.3, cv: 10, seed: 1}
+senior: {kde_width: 0.05, peak_prom: 0.01, min_windows: 50, hmm: [0.99, 0.95], hr: [20, 300], noise_thresh: 2.0, adaptive: true}
+eval: {n_boot: 1000, seed: 7}

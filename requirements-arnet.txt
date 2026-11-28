@@ -1,0 +1,9 @@
+# Competitor step only (ArNetECG and ArNet2 from aim-lab AFtoolkit, plus Pan-Tompkins beats for ArNet2).
+# Needs Python 3.9-3.12 (TensorFlow 2.16). Install on top of requirements.txt in the same venv:
+#   pip install -r requirements.txt -r requirements-arnet.txt
+# and clone the models next to the code:  git clone -b release https://github.com/aim-lab/AFtoolkit
+# Linux with an NVIDIA GPU (driver installed, nvidia-smi works): replace the tensorflow line by
+#   pip install "tensorflow[and-cuda]==2.16.2"     # bundles CUDA/cuDNN; ArNetECG then runs on the GPU
+tensorflow==2.16.2
+numpy==1.26.4          # TensorFlow 2.16 needs numpy < 2
+neurokit2>=0.2.10,<0.3 # 0.3 requires numpy >= 2

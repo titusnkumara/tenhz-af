@@ -1,0 +1,10 @@
+# data and outputs (regenerate with download.py / reproduce.py)
+data/
+results/
+# competitor models: git clone -b release https://github.com/aim-lab/AFtoolkit
+AFtoolkit/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+numba_cache*/

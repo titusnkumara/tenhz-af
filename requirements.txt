@@ -1,0 +1,12 @@
+# Core pipeline: download, ingest, QRS detection, features, training, scoring, tables and figures.
+# Tested with Python 3.13 (numpy 2.5, pandas 3.1, numba 0.68) and Python 3.11 (numpy 1.26, pandas 2.2, numba 0.68).
+numpy>=1.24
+scipy>=1.10
+pandas>=2.0
+scikit-learn>=1.3
+joblib>=1.2
+pyyaml>=6.0
+wfdb>=4.1
+h5py>=3.8
+numba>=0.58
+matplotlib>=3.7

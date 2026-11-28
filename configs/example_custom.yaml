@@ -1,0 +1,31 @@
+# Example custom run: train on AFDB + LTAFDB instead of MITDB, smaller ensemble, 3 seeds, MinEl detector.
+#   python build_model.py --config configs/example_custom.yaml
+# Everything not set here is taken from the defaults in afpipe/data.py; copy blocks from paper.yaml to change them.
+run_name: example_afdb_ltaf
+workers: 0
+paths: {raw: ../data/raw, store: ../data/store, cache: ../data/cache, results: ../results}
+
+detector: minel
+detectors:
+  minel:  {kind: external, module: afpipe.tenhz, function: minel, input: native, args: {}, warmup: true}
+  # mine: {kind: external, module: mypkg.qrs, function: detect, input: native}    # your own fn(ecg, fs) -> indices
+sparse: {target_hz: 10, chunk_min: 45, band: [8, 25], refractory_s: 0.25, orient_upright: true}
+windows: {beats: 64, noise_mv: 1.0}
+
+databases:                       # same entries as paper.yaml; add your own here and put its files in data/raw/<key>/
+  mitdb:  {fmt: wfdb, lead: 0, beat_ext: atr}
+  afdb:   {fmt: wfdb, lead: 0, beat_ext: qrs}
+  ltaf:   {fmt: wfdb, lead: 0, beat_ext: qrs, resample_to: 130}
+  nsrdb:  {fmt: wfdb, lead: 0, beat_ext: atr, all_atr_beats: true, resample_to: 130}
+  shdb:   {fmt: wfdb, lead: 0, beat_ext: qrs}
+  sphdb:  {fmt: sph, csv_rule: sphdb, fs: 200, gain: 1000, lead: 1,
+           records: [af1, af2, af3, af4, af5, af6, af7, af8, af9, af10, af11, af12, af13, af14, af15, af16, af17, af18, af19, afdata0]}
+  # mydb: {fmt: wfdb, lead: 0, beat_ext: qrs}
+
+train: [afdb, ltaf]
+test: [mitdb, shdb, sphdb, nsrdb]
+seeds: [1, 2, 3]
+
+ensemble: {n_juniors: 50, bag: [8, 12], max_af: 160, max_nonaf: 160, nonaf_if_no_af: 120, val_frac: 0.3, cv: 10, seed: 1}
+senior: {kde_width: 0.05, peak_prom: 0.01, min_windows: 50, hmm: [0.99, 0.95], hr: [20, 300], noise_thresh: 2.0, adaptive: true}
+eval: {n_boot: 1000, seed: 7}
