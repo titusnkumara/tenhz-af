@@ -10,7 +10,7 @@ The workflow is **clone → install → download → reproduce**, and then **bui
 ## 1. Install
 
 ```bash
-git clone <this repository> af_tenhz_python && cd af_tenhz_python
+git clone https://github.com/titusnkumara/tenhz-af && cd tenhz-af
 python3.12 -m venv .venv && source .venv/bin/activate          # Python 3.10-3.12 for everything; 3.13 for the core only
 pip install -r requirements.txt                                # core pipeline
 pip install -r requirements-arnet.txt                          # competitors (TensorFlow 2.16, neurokit2), Python <= 3.12
@@ -27,7 +27,7 @@ Everything below was needed on a fresh Ubuntu 24.04 cloud image; `python reprodu
 
 ```bash
 sudo apt update && sudo apt install -y python3.12-venv git          # images often ship python3 without venv/pip
-git clone <this repository> af_tenhz_python && cd af_tenhz_python
+git clone https://github.com/titusnkumara/tenhz-af && cd tenhz-af
 python3.12 -m venv .venv && source .venv/bin/activate
 python -m pip install -r requirements.txt -r requirements-arnet.txt
 git clone -b release https://github.com/aim-lab/AFtoolkit
@@ -46,7 +46,7 @@ Notes. `workers: 0` uses all cores but one; reproduce.py sets one BLAS/OpenMP/nu
 intra-op threads, so set `workers` lower if the machine is shared. Moving a venv to another folder breaks its `bin/` scripts
 (`pip` points to the old path): recreate it or use `python -m pip`. Without a GPU the competitor step takes 1-2 h. There
 is often no `zip` binary on servers; `--package` uses Python's zipfile. Copy results back with
-`scp user@host:af_tenhz_python/results/paper_results.zip .`. Disk: about 60 GB of raw data plus 55 GB of converted store.
+`scp user@host:tenhz-af/results/paper_results.zip .`. Disk: about 60 GB of raw data plus 55 GB of converted store.
 
 ## 2. Download the databases
 
