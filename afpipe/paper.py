@@ -627,3 +627,77 @@ def table_datasize(ds, preds):
         f = g.groupby("test").f1.mean(); r.update({NAMES[d]: f[d] for d in f.index}); r["mean F1"] = f.mean(); r["NSRDB Sp"] = g.nsrdb_sp.mean()
         rows.append(r)
     return pd.DataFrame(rows)
+
+
+# ----------------------------------------------------------------------------------------------- S1 Fig (database fingerprints)
+FP_DBS = ["mitdb", "afdb", "ltaf", "nsrdb", "shdb", "sph", "sphdb", "iridia", "lithuania"]
+
+
+def database_spectra(cfg, F, dbs=FP_DBS, n_seg=20, seed=0):
+    """Per recording with at least 3 non-AF windows: the log10 median Welch spectrum (0.5-64 Hz, 0.5 Hz bins) of up to
+    n_seg 10 s stretches from the middle of non-AF windows (nothing here measures AF), and the median of our 20 window
+    features over its non-AF windows. Spectra are of the signal as stored (native rate, LTAFDB/NSRDB 130 Hz, Lithuania
+    250 Hz), i.e. what any model reading the ECG would see."""
+    from scipy.signal import welch
+    rng = np.random.default_rng(seed); fgrid = np.arange(0.5, 64.01, 0.5); S, X, meta = [], [], []
+    for db in [d for d in dbs if d in F]:
+        D = F[db]; fs = float(data.manifest(cfg, db)["fs"]); st = os.path.join(cfg["paths"]["store"], db)
+        for r, name in enumerate(D["names"]):
+            k = np.flatnonzero((D["rid"] == r) & (D["y"] == 0) & (D["t1"] - D["t0"] >= 10))
+            if len(k) < 3:
+                continue
+            x = np.load(os.path.join(st, name + ".sig.npy"), mmap_mode="r"); Ps = []
+            for w in rng.choice(k, min(n_seg, len(k)), replace=False):
+                mid = 0.5 * (D["t0"][w] + D["t1"][w]); a = int((mid - 5) * fs); seg = np.asarray(x[max(a, 0):a + int(10 * fs)], np.float64)
+                if len(seg) < 9 * fs or not np.isfinite(seg).all():
+                    continue
+                f, pw = welch(seg - seg.mean(), fs=fs, nperseg=int(4 * fs)); Ps.append(np.interp(fgrid, f, pw))
+            if Ps:
+                S.append(np.log10(np.median(Ps, 0) + 1e-14)); X.append(np.median(D["X"][k, :20], 0)); meta.append((NAMES[db], name))
+    return dict(f=fgrid, S=np.array(S), X=np.array(X), db=np.array([m[0] for m in meta]), record=np.array([m[1] for m in meta]))
+
+
+def fig_s1(Z, out):
+    """(A) median spectrum of each database relative to the all-database median; (B) how well a random forest
+    (4-fold cross-validation over recordings, stratified) identifies the database from the raw spectrum, from our 20
+    features, and from our morphology and rhythm features alone; (C) confusion matrix of the spectrum classifier.
+    Returns a table of balanced accuracies."""
+    import matplotlib.pyplot as plt
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.model_selection import StratifiedKFold, cross_val_predict
+    from sklearn.metrics import balanced_accuracy_score, confusion_matrix
+    f, S, X, y = Z["f"], Z["S"], Z["X"], Z["db"]
+    labs = list(dict.fromkeys(y)); style()
+    cols = dict(zip(labs, ["#4d4d4d", "#4c72b0", "#55a868", "#a6a6a6", "#c44e52", "#8172b2", "#ccb974", "#64b5cd", "#8c613c"]))
+    cv = StratifiedKFold(4, shuffle=True, random_state=0); res = {}
+    for k, Zx in {"raw ECG spectrum": S, "our 20 features (10 Hz)": X, "our 11 morphology features": X[:, sig.MORPH], "our 9 rhythm features": X[:, sig.RHYTHM]}.items():
+        p = cross_val_predict(RandomForestClassifier(400, random_state=0, n_jobs=2), Zx, y, cv=cv); res[k] = (balanced_accuracy_score(y, p), p)
+    fig = plt.figure(figsize=(7.2, 6.4)); gs = fig.add_gridspec(2, 2, height_ratios=[1, 1.1], width_ratios=[2.1, 1], hspace=0.75, wspace=0.12)
+    a = fig.add_subplot(gs[0, 0]); b = fig.add_subplot(gs[0, 1]); c = fig.add_subplot(gs[1, :])
+    S0 = S - np.median(S, 0, keepdims=True)                                   # deviation from the all-database median spectrum
+    for i, db in enumerate(labs):
+        m = np.median(S0[y == db], 0); a.plot(f, 10 * m + 0, color=cols[db], lw=1.2, label=db)
+    a.axhline(0, color="0.7", lw=0.6); a.set_xlim(0.5, 64); a.set_xlabel("Frequency (Hz)"); a.set_ylabel("Power vs all-database median (dB)")
+    a.set_title("Every database has its own spectrum", loc="left")
+    for x0, t in ((50, "50 Hz"), (60, "60 Hz")):
+        a.axvline(x0, color="0.6", lw=0.6, ls=":"); a.text(x0, a.get_ylim()[1], t, fontsize=6, ha="center", va="bottom", color="0.4")
+    a.legend(frameon=False, fontsize=6, ncol=5, loc="upper left", bbox_to_anchor=(0, -0.2), handlelength=1.2, columnspacing=0.9)
+    names = list(res); v = [100 * res[k][0] for k in names]
+    b.barh(range(len(names))[::-1], v, color=["0.35", COLORS["ours"], "#7f9fd0", "#b8c8e6"], height=0.65)
+    b.axvline(100 / len(labs), color="#c44e52", lw=0.9, ls="--"); b.text(100 / len(labs) + 1, -0.55, "chance", fontsize=6, color="#c44e52")
+    for i, val, nm in zip(range(len(names))[::-1], v, names):
+        b.text(val + 1, i, f"{val:.0f}%", va="center", fontsize=7); b.text(0.5, i + 0.42, nm, va="bottom", fontsize=6.5)
+    b.set_yticks([]); b.spines["left"].set_visible(False); b.set_xlim(0, 70); b.set_ylim(-0.6, len(names) - 0.1); b.set_xlabel("Database identified (balanced accuracy, %)")
+    b.set_title("Rhythm forgets the hospital", loc="left")
+    p = res["raw ECG spectrum"][1]; cm = confusion_matrix(y, p, labels=labs).astype(float); cm = 100 * cm / cm.sum(1, keepdims=True)
+    im = c.imshow(cm, cmap="Blues", vmin=0, vmax=100, aspect="auto")
+    for i in range(len(labs)):
+        for j in range(len(labs)):
+            if cm[i, j] >= 0.5: c.text(j, i, f"{cm[i, j]:.0f}", ha="center", va="center", fontsize=6, color="white" if cm[i, j] > 60 else "0.15")
+    c.set_xticks(range(len(labs)), labs); c.set_yticks(range(len(labs)), [f"{d} ({(y == d).sum()})" for d in labs])
+    c.set_xlabel("Database predicted from the spectrum of non-AF ECG"); c.set_ylabel("True database (recordings)")
+    c.set_title("Which database is this recording from? The spectrum of normal rhythm alone often says", loc="left")
+    fig.colorbar(im, ax=c, fraction=0.02, pad=0.01, label="% of recordings")
+    for ax, L, dx in ((a, "A", -0.09), (b, "B", -0.13), (c, "C", -0.07)): ax.text(dx, 1.07, L, transform=ax.transAxes, fontweight="bold", fontsize=10)
+    _save(fig, out, "figS1_database_fingerprints")
+    return pd.DataFrame(dict(input=names, balanced_accuracy=[100 * r[0] for r in res.values()], chance=100 / len(labs)))

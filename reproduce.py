@@ -146,6 +146,10 @@ def main(argv=None):
              P.benchmark_subsets.__doc__); P.fig_4(T1, S6, fig)
         emit("fig4_winner_share", (S6.groupby("k").winner.value_counts(normalize=True).unstack(fill_value=0) * 100).reset_index(),
              "Fig 4B data. Share of subsets won by each model, by number of databases")
+    Zs = P.database_spectra(cfg, F)
+    if len(Zs["db"]):
+        np.savez_compressed(os.path.join(tab, "figS1_spectra.npz"), **Zs)
+        emit("figS1_identification", P.fig_s1(Zs, fig), "S1 Fig data. Database identified from non-AF ECG (balanced accuracy, %)", P.fig_s1.__doc__)
     er = P.record_errors(cfg, preds)
     if len(er):
         er.to_csv(os.path.join(tab, "fig5_record_errors.csv"), index=False); fr = P.fragility(er); P.fig_5(er, fr, fig)
