@@ -157,8 +157,8 @@ ArNet2 (`results/competitors/`), and writes every table and figure to `results/p
 | table_4_review, table_S7_review_flagged, fig7 | simulated human review: strips confirmed per recording, triage, flagged positives |
 | table_5_training_data | leave-one-database-out retraining on 6/24/96 h pools from the other databases |
 
-Rough timings on a 10-core laptop: conversion 6 min, detection and features 4 min, 10 seeds 4 min, tables 5 min, review
-[T] min, training-data experiment [T] min (`--skip-datasize` to omit); the competitor step takes 1–2 h (ArNetECG on 6,700 h of IRIDIA-AF dominates). Options: `--skip-competitors`,
+Rough timings on a 10-core laptop: conversion 6 min, detection and features 4 min, 10 seeds 4 min, tables and the simulated review
+5.5 min together, training-data experiment 36 min on 8 workers (`--skip-datasize` to omit); the competitor step takes 1–2 h (ArNetECG on 6,700 h of IRIDIA-AF dominates). Options: `--skip-competitors`,
 `--competitor-python /path/to/python` (a second venv with TensorFlow), `--allow-missing` (skip databases not downloaded).
 
 ## 4. Build your own model
