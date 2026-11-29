@@ -1,34 +1,51 @@
 # tenhz-af: atrial fibrillation detection from a 10 Hz min-max ECG
 
-**Does deep learning really detect atrial fibrillation (AF) better?** This repository holds a deliberately minimal AF
-detector and a one-command benchmark that answers that question on public data. The detector reads one ECG lead as
-its minimum and maximum every 200 ms (an effective 10 Hz) and describes each 64-beat window with 20 hand-made
-features. About 87 sparse logistic regressions, roughly 600 parameters in total, make the decision; they were trained
-on 24 h of a single database (MITDB). Scored under identical labels on seven external AF databases (435 recordings,
-18,191 h), it matches two published deep networks, ArNetECG (raw ECG) and ArNet2 (RR intervals). Which model looks
-"best" depends on the benchmark, not on the model.
+A minimal atrial fibrillation (AF) detector. It reads one ECG lead as its minimum and maximum every 200 ms (an
+effective 10 Hz), describes each 64-beat window with 20 hand-made features, and decides with about 87 sparse logistic
+regressions: roughly 600 parameters in total. It was trained once, on 24 h of one database (MITDB), and a model trains
+in about 15 s on a laptop.
 
-| | AFDB | LTAFDB | SHDB-AF† | SPH | SPHDB | IRIDIA-AF | Lithuania | mean of 7 | mean without SHDB-AF |
+## How well it works
+
+Without retraining, on seven external AF databases (435 recordings, 18,191 h, 1.20 million windows):
+
+* F1 above 94% on four of the seven: AFDB 97.05, LTAFDB 96.97, IRIDIA-AF 95.42, SPH 94.12.
+* Mean F1 92.94% over the seven databases; 93.49% pooled over all windows, the highest of the three models tested.
+* Specificity 99.25% on 18 day-long sinus-rhythm recordings (NSRDB).
+
+| F1 (%) | AFDB | LTAFDB | SHDB-AF† | SPH | SPHDB | IRIDIA-AF | Lithuania | mean of 7 | pooled |
 |---|---|---|---|---|---|---|---|---|---|
-| **this detector** (10 Hz, ~600 parameters, 24 h training) | **97.05** | 96.97 | 86.85 | 94.12 | 91.22 | 95.42 | **88.97** | 92.94 | **93.96** |
-| ArNetECG (raw ECG, 200 Hz) | 91.85 | 96.00 | **93.09** | **99.33** | **96.18** | 87.42 | 88.32 | **93.17** | 93.18 |
-| ArNet2 (RR intervals) | 97.03 | **97.44** | 92.96 | 94.80 | 93.77 | **96.02** | 52.87 | 89.27 | 88.66 |
+| **this detector** (10 Hz, ~600 parameters, 24 h training) | 97.05 | 96.97 | 86.85 | 94.12 | 91.22 | 95.42 | 88.97 | 92.94 | 93.49 |
+| ArNetECG (deep network, raw ECG, 200 Hz) | 91.85 | 96.00 | 93.09 | 99.33 | 96.18 | 87.42 | 88.32 | 93.17 | 90.95 |
+| ArNet2 (deep network, RR intervals) | 97.03 | 97.44 | 92.96 | 94.80 | 93.77 | 96.02 | 52.87 | 89.27 | 86.38 |
 
-F1 (%) per database, every labelled window scored; ours is the mean of 10 seeds.
+Every labelled window is scored under identical labels; ours is the mean of 10 seeds.
 † SHDB-AF was assembled by the developers of ArNetECG and ArNet2.
-Confidence intervals, specificity on NSRDB and NSTDB, and the
-paired differences are in [docs/tables/table_1_vs_arnet.csv](docs/tables/table_1_vs_arnet.csv).
+
+**Head to head**, one network at a time (record-bootstrap 95% CI of the F1 difference excludes zero):
+
+| | vs ArNetECG | vs ArNet2 |
+|---|---|---|
+| this detector significantly better | AFDB (+5.20), IRIDIA-AF (+8.00) | Lithuania (+36.08) |
+| no significant difference | LTAFDB, SPH, Lithuania | AFDB, LTAFDB, SPH, SPHDB, IRIDIA-AF |
+| this detector significantly worse | SHDB-AF (−6.24), SPHDB (−4.94) | SHDB-AF (−6.11) |
+
+Confidence intervals and specificity on NSRDB and NSTDB are in
+[docs/tables/table_1_vs_arnet.csv](docs/tables/table_1_vs_arnet.csv).
 
 ![Cross-database F1](docs/figures/fig2_cross_database_f1.png)
 
-**The winner depends on the databases you test on.** The networks' leads and deficits change sign from one database
-to the next. Across all 127 subsets of the seven databases, each model ranks first in 25–39% of them; with three or
-fewer databases, as most papers use, each can show a 3–5-point lead.
+## What the comparison shows
+
+**The winner depends on the databases you test on.** Across all 127 subsets of the seven databases, each of the three
+models ranks first in 25–39% of them. With three or fewer databases, as most papers use, each can show a 3–5-point lead.
 
 ![Benchmark dependence](docs/figures/fig4_benchmark_dependence.png)
 
-**Most database-level gaps rest on a few patients.** Each model fails on different recordings, and removing one to
-five recordings closes most of the gaps between this detector and ArNetECG.
+**Database-level gaps rest on a few patients, in both directions.** This detector and ArNetECG fail on different
+recordings. Removing five of 23 AFDB recordings erases ArNetECG's deficit there; removing five of 20 SPHDB recordings
+erases ours. After six removals, the SHDB-AF gap shrinks from −6.2 to −1.3 points, while on IRIDIA-AF this detector
+still leads by 5.8.
 
 ![Patient-level disagreement](docs/figures/fig5_patient_disagreement.png)
 
@@ -192,5 +209,8 @@ input: native}}`, where the function takes `(ecg_float64, fs)` and returns sampl
   such recordings are fed that window twice; on CinC every window is fed as a duplicated pair.
 * ArNet2 is fed Pan-Tompkins beats (neurokit2 `pantompkins1985`); its numbers therefore differ slightly from runs that use
   other beat sources.
+* Operating range: the detector needs 64 beats, so it is built for continuous recordings. Of the 8,528 CinC 2017
+  strips, 787 hold a 64-beat window (F1 78.15%, ArNetECG 83.97%, ArNet2 77.70%). On NSTDB, specificity is 69.2% at
+  6 dB and 48.2% at 0 dB signal-to-noise ratio.
 * Training is deterministic for a given seed list. Python 3.13 / numpy 2.5 and Python 3.11 / numpy 1.26 gave identical
   models and per-record decisions in our tests.
