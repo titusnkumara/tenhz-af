@@ -16,11 +16,21 @@ Without retraining, on seven external AF databases (435 recordings, 18,191 h, 1.
 | F1 (%) | AFDB | LTAFDB | SHDB-AF† | SPH | SPHDB | IRIDIA-AF | Lithuania | mean of 7 | pooled |
 |---|---|---|---|---|---|---|---|---|---|
 | **this detector** (10 Hz, ~600 parameters, 24 h training) | 97.05 | 96.97 | 86.85 | 94.12 | 91.22 | 95.42 | 88.97 | 92.94 | 93.49 |
-| ArNetECG (deep network, raw ECG, 200 Hz) | 91.85 | 96.00 | 93.09 | 99.33 | 96.18 | 87.42 | 88.32 | 93.17 | 90.95 |
-| ArNet2 (deep network, RR intervals) | 97.03 | 97.44 | 92.96 | 94.80 | 93.77 | 96.02 | 52.87 | 89.27 | 86.38 |
+| [ArNetECG](https://doi.org/10.1109/JBHI.2024.3404877) (deep network, raw ECG, 200 Hz) | 91.85 | 96.00 | 93.09 | 99.33 | 96.18 | 87.42 | 88.32 | 93.17 | 90.95 |
+| [ArNet2](https://doi.org/10.1038/s41746-023-00791-1) (deep network, RR intervals) | 97.03 | 97.44 | 92.96 | 94.80 | 93.77 | 96.02 | 52.87 | 89.27 | 86.38 |
 
 Every labelled window is scored under identical labels; ours is the mean of 10 seeds.
 † SHDB-AF was assembled by the developers of ArNetECG and ArNet2.
+
+Both networks are run with the pretrained weights published by their developers in
+[AFtoolkit](https://github.com/aim-lab/AFtoolkit), unchanged:
+
+* ArNetECG, published as RawECGNet: Ben-Moshe N, Tsutsui K, Biton Brimer S, Zvuloni E, Sörnmo L, Behar JA. RawECGNet: deep
+  learning generalization for atrial fibrillation detection from the raw ECG. *IEEE J Biomed Health Inform.*
+  2024;28(9):5180–5188. [doi:10.1109/JBHI.2024.3404877](https://doi.org/10.1109/JBHI.2024.3404877)
+* ArNet2: Biton S, et al. Generalizable and robust deep learning algorithm for atrial fibrillation diagnosis across
+  geography, ages and sexes. *npj Digit Med.* 2023;6:44.
+  [doi:10.1038/s41746-023-00791-1](https://doi.org/10.1038/s41746-023-00791-1)
 
 **Head to head**, one network at a time (record-bootstrap 95% CI of the F1 difference excludes zero):
 
