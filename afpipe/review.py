@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from . import model as M
-from .sig import NOISE_COL
+from .sig import GUARD_COL, NOISE_COL
 
 GRID = [0.5] + [round(x, 2) for x in np.arange(0.05, 0.951, 0.05)] + [0.99, 0.999]
 
@@ -37,7 +37,7 @@ def _auto_threshold(p, S):
     return 0.5 if th is None else th
 
 
-def candidates(p, auto_pred, dur, noise, S):
+def candidates(p, auto_pred, dur, noise, S, guard=None):
     """(thresholds, decisions[n_cand, n]) for one recording; row 0 is the automatic decision."""
     a = _auto_threshold(p, S); ths = list(GRID)
     for h in (0.05, 0.025):
@@ -47,7 +47,7 @@ def candidates(p, auto_pred, dur, noise, S):
     ths = sorted(set(round(t, 4) for t in ths), key=lambda t: abs(t - a))      # nearest to the automatic threshold first
     dec = [auto_pred.copy()]
     for t in ths:
-        q = _shift(p, t)
+        q = M.temper(_shift(p, t), guard, S)
         pr = M.viterbi2(q, S["hmm"][0], S["hmm"][1]) if S.get("smooth", True) else q > 0.5
         dec.append(M.overrides(pr, dur, noise, S))
     return np.array([a] + ths), np.array(dec)
@@ -56,9 +56,10 @@ def candidates(p, auto_pred, dur, noise, S):
 def prepare(R, S, seed_index):
     """Candidates of every recording of one database for one seed."""
     D = R["D"]; p = R["P"][seed_index]; auto = R["PRED"][seed_index]; dur = D["t1"] - D["t0"]; nz = D["X"][:, NOISE_COL]
+    gd = D["X"][:, GUARD_COL] if D["X"].shape[1] > GUARD_COL else None
     _, first = np.unique(D["rid"], return_index=True); edges = list(np.sort(first)) + [len(p)]; out = []
     for a, b in zip(edges[:-1], edges[1:]):
-        th, dec = candidates(p[a:b], auto[a:b], dur[a:b], nz[a:b], S)
+        th, dec = candidates(p[a:b], auto[a:b], dur[a:b], nz[a:b], S, None if gd is None else gd[a:b])
         q = M.recalibrate(p[a:b], S)
         out.append(dict(a=a, b=b, p=p[a:b], y=D["y"][a:b] == 1, th=th, dec=dec, auto=auto[a:b],
                         conf=float(np.abs(q - 0.5).mean()), burden=float(auto[a:b].mean())))

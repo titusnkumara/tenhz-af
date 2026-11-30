@@ -169,6 +169,7 @@ ABLATIONS = [("Full model", {}),
              ("No recalibration", {"recal": "off"}),
              ("No temporal smoothing (threshold 0.5)", {"smooth": False}),
              ("No noise override", {"noise_thresh": np.inf}),
+             ("No noise tempering", {"temper": None}),
              ("Smoothing across recording boundaries", {"smooth_across": True})]
 
 

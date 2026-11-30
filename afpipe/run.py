@@ -10,7 +10,9 @@ from . import data, model, sig
 def _key(cfg):
     d = cfg["detector"]
     from . import tenhz
-    s = json.dumps([cfg["sparse"], cfg["windows"], cfg["detectors"][d], d, sig.VERSION, tenhz.__version__], sort_keys=True)
+    from . import noise
+    gp = noise.guard_path(cfg); gh = hashlib.md5(open(gp, "rb").read()).hexdigest() if os.path.exists(gp) else "none"
+    s = json.dumps([cfg["sparse"], cfg["windows"], cfg["detectors"][d], d, sig.VERSION, tenhz.__version__, gh], sort_keys=True)
     return hashlib.md5(s.encode()).hexdigest()[:8]
 
 
@@ -18,8 +20,17 @@ def _cache_file(cfg, db):
     return os.path.join(cfg["paths"]["cache"], cfg["detector"], f"{db}.{_key(cfg)}.npz")
 
 
+def check_guard(cfg):
+    """senior.temper needs noise-estimate coefficients for the configured detector."""
+    from . import noise
+    if cfg["senior"].get("temper") and not os.path.exists(noise.guard_path(cfg)):
+        raise SystemExit(f"senior.temper is on but {noise.guard_path(cfg)} does not exist; fit it with "
+                         f"python tools/train_guard.py --detector {cfg['detector']} (or set senior.temper: null)")
+
+
 def extract(cfg, dbs, force=False):
     """Detect + features for every record of every database, one process per record; cached per database and detector."""
+    check_guard(cfg)
     out, todo = {}, []
     for db in dbs:
         f = _cache_file(cfg, db)

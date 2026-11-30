@@ -23,6 +23,7 @@ FEATS = [
 RHYTHM = [0, 1, 2, 3, 8, 9, 10, 11, 18]                  # 0-based indices for MATLAB [1 2 3 4 9 10 11 12 19]
 MORPH = [4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 19]         # 0-based indices for MATLAB [5 6 7 8 13 14 15 16 17 18 20]
 NOISE_COL, NCLF = 20, 20
+GUARD_COL = 21                                           # 10 Hz noise estimate in dB (afpipe/noise.py), senior stage only
 VERSION = "feat-matlab-5"   # + bundled tenhz-qrs 2.1.1 (TiTen/Fusion recover on by default; invalidates old caches)
 
 
@@ -513,6 +514,8 @@ _G = {}
 
 
 def init_worker(cfg):
+    from . import noise
+    _G["guard"] = noise.load_guard(noise.guard_path(cfg))
     det, warm = build_detector(cfg["detectors"][cfg["detector"]])
     if warm:
         try:
@@ -529,6 +532,9 @@ def process_record(task):
     beats, si, sv = detect_record(x, fs, cfg["sparse"], _G["det"])
     nw = n_windows(beats, nb); y = window_labels(beats, nw, nb, ann)
     X = window_features(beats, si, sv, fs, nb, cfg["windows"]["noise_mv"])
+    from . import noise
+    g = noise.estimate(noise.window_measures(np.asarray(beats, np.int64), np.asarray(si, np.int64), np.asarray(sv, np.float64), float(fs), nb), _G.get("guard"))
+    X = np.c_[X, g]                                                                      # column GUARD_COL
     keep = y >= 0
     t0 = beats[0:nw * nb:nb] / fs; t1 = beats[nb:nw * nb + 1:nb] / fs                   # [det(start), det(start+nb)) in s
     return dict(db=db, name=name, X=X[keep].astype(np.float32), y=y[keep], t0=t0[keep], t1=t1[keep], n_beats=len(beats), n_unlab=int((~keep).sum()))

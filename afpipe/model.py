@@ -14,7 +14,7 @@ from scipy.signal import find_peaks
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 
-from .sig import MORPH, NCLF, NOISE_COL, RHYTHM
+from .sig import GUARD_COL, MORPH, NCLF, NOISE_COL, RHYTHM
 
 try:
     from numba import njit
@@ -180,10 +180,26 @@ def overrides(pred, dur, noise, S, nbeat=64):
     return pred
 
 
-def senior_record(p, dur, noise, S, nbeat=64):
-    """p: ensemble probabilities of one recording in time order; dur: window durations (s); noise: feature 21.
-    Recalibration, two-state HMM (S['smooth'] False: threshold 0.5 instead), then the heart-rate and noise overrides."""
-    p = recalibrate(p, S)
+def _temper_cfg(S):
+    """S['temper'] = {'below_db': x, 'alpha': a} or None: windows whose noise estimate is below x dB have their
+    (recalibrated) logit multiplied by a before the HMM, so a = 0 leaves their state to the neighbouring windows."""
+    T = S.get("temper")
+    return (False, 0.0, 1.0) if not T else (True, float(T["below_db"]), float(T["alpha"]))
+
+
+def temper(p, guard, S):
+    on, thr, al = _temper_cfg(S)
+    if not on or guard is None:
+        return p
+    q = np.clip(p, 1e-6, 1 - 1e-6)
+    return np.where(guard < thr, 1 / (1 + np.exp(-al * np.log(q / (1 - q)))), p)
+
+
+def senior_record(p, dur, noise, S, nbeat=64, guard=None):
+    """p: ensemble probabilities of one recording in time order; dur: window durations (s); noise: feature 21;
+    guard: noise estimate in dB (column GUARD_COL). Recalibration, noise tempering (S['temper']), two-state HMM
+    (S['smooth'] False: threshold 0.5 instead), then the heart-rate and noise overrides."""
+    p = temper(recalibrate(p, S), guard, S)
     pred = viterbi2(p, S["hmm"][0], S["hmm"][1]) if S.get("smooth", True) else p > 0.5
     return overrides(pred, dur, noise, S, nbeat)
 
@@ -249,7 +265,8 @@ def _kde_valley_nb(p, h, prom):
 
 
 @njit(cache=True)
-def _senior_all(p, starts, ends, dur, noise, adaptive, min_windows, h, prom, smooth, p0, p1, dmin, dmax, nthr):
+def _senior_all(p, starts, ends, dur, noise, adaptive, min_windows, h, prom, smooth, p0, p1, dmin, dmax, nthr,
+                guard, tempered, tthr, talpha):
     pred = np.zeros(len(p), np.bool_)
     for r in range(len(starts)):
         a = starts[r]; b = ends[r]; q = p[a:b].copy()
@@ -259,6 +276,10 @@ def _senior_all(p, starts, ends, dur, noise, adaptive, min_windows, h, prom, smo
                 t = min(max(th, 1e-3), 1 - 1e-3); lt = np.log(t / (1 - t))
                 for k in range(len(q)):
                     v = min(max(q[k], 1e-6), 1 - 1e-6); q[k] = 1 / (1 + np.exp(-(np.log(v / (1 - v)) - lt)))
+        if tempered:
+            for k in range(len(q)):
+                if guard[a + k] < tthr:
+                    v = min(max(q[k], 1e-6), 1 - 1e-6); q[k] = 1 / (1 + np.exp(-talpha * np.log(v / (1 - v))))
         if smooth:
             for k in range(len(q)):
                 q[k] = min(max(q[k], 1e-10), 1 - 1e-10)
@@ -281,18 +302,23 @@ def predict_db(model, D, S, p=None, nbeat=64):
     S['recal'] 'one_side' uses the Python path."""
     p = ensemble_prob(model, D["X"]) if p is None else p
     dur = D["t1"] - D["t0"]; nz = D["X"][:, NOISE_COL]; st, en = _edges(D["rid"])
+    tempered, tthr, talpha = _temper_cfg(S)
+    if tempered and D["X"].shape[1] <= GUARD_COL:
+        raise ValueError("senior.temper needs the noise estimate column; re-extract features with this version of afpipe")
+    gd = D["X"][:, GUARD_COL] if D["X"].shape[1] > GUARD_COL else np.full(len(p), 30.0)
     if S.get("smooth_across") or S.get("recal", "valley") == "one_side":
         if S.get("smooth_across"):
-            q = np.concatenate([recalibrate(p[a:b], S) for a, b in zip(st, en)])
+            q = np.concatenate([temper(recalibrate(p[a:b], S), gd[a:b], S) for a, b in zip(st, en)])
             return p, overrides(viterbi2(q, S["hmm"][0], S["hmm"][1]), dur, nz, S)
         pred = np.zeros(len(p), bool)
         for a, b in zip(st, en):
-            pred[a:b] = senior_record(p[a:b], dur[a:b], nz[a:b], S, nbeat)
+            pred[a:b] = senior_record(p[a:b], dur[a:b], nz[a:b], S, nbeat, gd[a:b])
         return p, pred
     adaptive = bool(S["adaptive"]) and S.get("recal", "valley") != "off"
     pred = _senior_all(np.ascontiguousarray(p, np.float64), st, en, np.ascontiguousarray(dur, np.float64), np.ascontiguousarray(nz, np.float64),
                        adaptive, int(S["min_windows"]), float(S["kde_width"]), float(S["peak_prom"]), bool(S.get("smooth", True)),
-                       float(S["hmm"][0]), float(S["hmm"][1]), nbeat * 60 / S["hr"][1], nbeat * 60 / S["hr"][0], float(S["noise_thresh"]))
+                       float(S["hmm"][0]), float(S["hmm"][1]), nbeat * 60 / S["hr"][1], nbeat * 60 / S["hr"][0], float(S["noise_thresh"]),
+                       np.ascontiguousarray(gd, np.float64), tempered, tthr, talpha)
     return p, pred
 
 
