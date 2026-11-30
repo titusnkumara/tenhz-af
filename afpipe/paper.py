@@ -140,8 +140,6 @@ def fig_2(T1, out):
         if col not in d or d[col].isna().all():
             continue
         ax.errorbar(x + off, d[col], yerr=d["ours_sd"] if col == "ours" else None, fmt=mk, color=COLORS[col], ms=5, lw=1, capsize=2, label=lab)
-        if col == "ours" and UNTEMPERED in d and d[UNTEMPERED].notna().any():
-            ax.plot(x + off, d[UNTEMPERED], "o", mfc="none", mec=COLORS[col], ms=5, mew=0.8, label="Ours without noise tempering")
     ax.set_xticks(x, d.database); ax.set_ylabel("F1 (%)"); ax.set_title("Cross-database F1 by test database (trained on MITDB only)", loc="left")
     ax.legend(frameon=False, loc="lower left", ncol=1); ax.margins(x=0.05)
     _save(fig, out, "fig2_cross_database_f1")
