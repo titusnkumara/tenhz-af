@@ -404,7 +404,7 @@ def table_cinc(cfg, preds):
     if "cinc2017" not in preds:
         return None
     R = preds["cinc2017"]; D = R["D"]; st = os.path.join(cfg["paths"]["store"], "cinc2017"); fs = float(cfg["databases"]["cinc2017"].get("fs", 300))
-    has = np.unique(D["rid"]); long = np.array([np.load(os.path.join(st, D["names"][r] + ".sig.npy"), mmap_mode="r").shape[0] >= 30 * fs for r in has])
+    has = np.unique(D["rid"]); long = np.array([data.n_samples(st, D["names"][r]) >= 30 * fs for r in has])
     keep = has[long]; names = D["names"][keep]; lab = E.groups(cfg, "cinc2017"); y = np.array([lab.get(n, "?") == "A" for n in names])
     rows = []
     def add(lab, call, prob, extra={}):
@@ -656,6 +656,7 @@ def database_spectra(cfg, F, dbs=FP_DBS, n_seg=20, seed=0):
     from scipy.signal import welch
     rng = np.random.default_rng(seed); fgrid = np.arange(0.5, 64.01, 0.5); S, X, meta = [], [], []
     for db in [d for d in dbs if d in F]:
+        data.ensure_signals(cfg, db)
         D = F[db]; fs = float(data.manifest(cfg, db)["fs"]); st = os.path.join(cfg["paths"]["store"], db)
         for r, name in enumerate(D["names"]):
             k = np.flatnonzero((D["rid"] == r) & (D["y"] == 0) & (D["t1"] - D["t0"] >= 10))

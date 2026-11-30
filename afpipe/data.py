@@ -197,7 +197,8 @@ def load_iridia(d, name, folder):
 def load_lithuania(d, name, path):
     import h5py
     with h5py.File(path, "r") as h:
-        e = h["ECG"]; ax = int(np.argmax(e.shape)); x = (e[:, 0] if ax == 0 else e[0, :]).astype(np.float32) / d.get("gain", 1000.0)
+        e = h["ECG"]; ax = int(np.argmax(e.shape)); a = e[:, 0] if ax == 0 else e[0, :]
+        x = a.astype(np.float32); del a; x /= np.float32(d.get("gain", 1000.0))        # = astype(float32) / gain, in place
         gt = np.asarray(h["QRSindex"]).ravel().astype(np.int64) - 1
         af = np.asarray(h["AF_annotation"]).ravel()
     gt = gt[(gt >= 0) & (gt < len(x))]
@@ -226,7 +227,10 @@ LOADERS = {"wfdb": load_wfdb, "sph": load_sph, "iridia": load_iridia, "lithuania
 
 
 def _finish(r, d):
-    r["sig"] = np.nan_to_num(np.asarray(r["sig"], dtype=np.float64))
+    # same values as np.nan_to_num(np.asarray(sig, float64)) but without an extra full-length copy: convert once,
+    # drop the loader's array, clean NaNs in place (copy only if the loader's array is already float64 and shared)
+    s = r["sig"]; x = np.asarray(s, dtype=np.float64)
+    r["sig"] = np.nan_to_num(x, copy=np.shares_memory(x, s) if isinstance(s, np.ndarray) else False); del s, x
     new = d.get("resample_to")
     if new and abs(new - r["fs"]) > 1e-9:
         from scipy.signal import resample_poly
@@ -242,20 +246,55 @@ def _finish(r, d):
     return r
 
 
-def _ingest_one(args):
-    d, name, loc, store = args
-    r = _finish(LOADERS[d["fmt"]](d, name, loc), d)
-    np.save(os.path.join(store, name + ".sig.npy"), r["sig"])
+def convert(d, name, loc):
+    """One raw record -> dict(sig float32 mV at the stored rate, fs, annotations), as written to the store."""
+    return _finish(LOADERS[d["fmt"]](d, name, loc), d)
+
+
+def save_ann(store, name, r):
     np.savez(os.path.join(store, name + ".ann.npz"), ref_beats=r["ref_beats"], ref_af=r["ref_af"], first_mark=np.int64(r["first_mark"]),
              af_start=r.get("af_start", np.zeros(0, np.int64)), af_end=r.get("af_end", np.zeros(0, np.int64)),
-             fs=np.float64(r["fs"]), mode=np.array(r["mode"]), group=np.array(r.get("group", name)))
+             fs=np.float64(r["fs"]), mode=np.array(r["mode"]), group=np.array(r.get("group", name)), n=np.int64(len(r["sig"])))
+
+
+def _ingest_one(args):
+    d, name, loc, store = args
+    r = convert(d, name, loc)
+    np.save(os.path.join(store, name + ".sig.npy"), r["sig"])
+    save_ann(store, name, r)
     return name
 
 
-def ingest(cfg, only=None, force=False):
-    """Raw downloads -> unified store, one process per record."""
+def keep_signals(cfg, db):
+    """False: features are extracted straight from the raw files and no .sig.npy is written (saves disk and time on
+    large databases); stages that need the signal (competitors, database spectra) convert again on demand."""
+    return bool(cfg["databases"].get(db, {}).get("keep_signals", cfg.get("keep_signals", True)))
+
+
+def n_samples(store, name):
+    a = np.load(os.path.join(store, name + ".ann.npz"))
+    if "n" in a.files:
+        return int(a["n"])
+    return int(np.load(os.path.join(store, name + ".sig.npy"), mmap_mode="r").shape[0])
+
+
+def ensure_signals(cfg, db):
+    """Make sure every record of db has its .sig.npy (re-converting if the database was extracted without signals)."""
+    store = os.path.join(cfg["paths"]["store"], db)
+    mf = os.path.join(store, "manifest.json")
+    if os.path.exists(mf) and all(os.path.exists(os.path.join(store, n + ".sig.npy")) for n in manifest(cfg, db)["records"]):
+        return
+    ingest(cfg, [db], force=True, signals=True)
+
+
+def ingest(cfg, only=None, force=False, signals=None):
+    """Raw downloads -> unified store, one process per record. Databases with keep_signals: false are skipped (their
+    features come straight from raw) unless signals=True (explicit `ingest` command, or a stage that needs the signal)."""
     for db, d in cfg["databases"].items():
         if only and db not in only:
+            continue
+        if not signals and not keep_signals(cfg, db):
+            print(f"[{db}] keep_signals: false -> no store; features are extracted from the raw files", flush=True)
             continue
         raw = os.path.join(cfg["paths"]["raw"], db); store = os.path.join(cfg["paths"]["store"], db); os.makedirs(store, exist_ok=True)
         recs = list_records(d, raw)
@@ -271,7 +310,7 @@ def write_manifest(store, names):
     fs, hours, groups = None, 0.0, {}
     for n in names:
         a = np.load(os.path.join(store, n + ".ann.npz")); fs = float(a["fs"])
-        hours += np.load(os.path.join(store, n + ".sig.npy"), mmap_mode="r").shape[0] / fs / 3600; groups[n] = str(a["group"])
+        hours += n_samples(store, n) / fs / 3600; groups[n] = str(a["group"])
     with open(os.path.join(store, "manifest.json"), "w") as f:
         json.dump(dict(records=names, fs=fs, hours=hours, groups=groups), f)
 

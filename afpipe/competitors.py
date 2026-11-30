@@ -110,6 +110,7 @@ def _collapse(q, p, n, dup, how):
 
 def run_db(cfg, db, toolkit, dup="single", workers=None, models=("ArNetECG", "ArNet2")):
     import tensorflow as tf
+    data.ensure_signals(cfg, db)
     store = os.path.join(cfg["paths"]["store"], db); names = data.manifest(cfg, db)["records"]
     ecg = tf.saved_model.load(os.path.join(toolkit, "ArNetECG_exported_model")).signatures["predict_fixed"]
     rrm = tf.saved_model.load(os.path.join(toolkit, "exported_model")).signatures["predict_fixed"]

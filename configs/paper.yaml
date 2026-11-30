@@ -2,6 +2,8 @@
 # reproduce.py reads this file; build_model.py starts from it and applies your overrides.
 run_name: paper
 workers: 0                       # 0 = all CPU cores but one
+keep_signals: true               # false: features straight from the raw files, no signal store (~6x faster on a laptop,
+                                 # no ~50 GB store; same features). Competitors and S1 Fig then re-convert on demand.
 paths: {raw: ../data/raw, store: ../data/store, cache: ../data/cache, results: ../results}   # relative to this file
 
 detector: titen

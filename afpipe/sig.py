@@ -513,9 +513,9 @@ def window_labels(beats, nw, nbeat, ann):
 _G = {}
 
 
-def init_worker(cfg):
+def init_worker(cfg, sems=None):
     from . import noise
-    _G["guard"] = noise.load_guard(noise.guard_path(cfg))
+    _G["guard"] = noise.load_guard(noise.guard_path(cfg)); _G["sems"] = sems or {}
     det, warm = build_detector(cfg["detectors"][cfg["detector"]])
     if warm:
         try:
@@ -526,8 +526,26 @@ def init_worker(cfg):
 
 
 def process_record(task):
-    db, name = task; cfg = _G["cfg"]; store = os.path.join(cfg["paths"]["store"], db)
-    x = np.load(os.path.join(store, name + ".sig.npy"), mmap_mode="r"); ann = np.load(os.path.join(store, name + ".ann.npz"))
+    """task (db, name): read the record from the store. (db, name, loc): convert the raw record in memory (no .sig.npy;
+    the small .ann.npz is still written), with at most ingest_workers conversions of that database at a time."""
+    cfg = _G["cfg"]; db, name = task[0], task[1]; store = os.path.join(cfg["paths"]["store"], db)
+    if len(task) == 3:
+        from . import data
+        sem = _G["sems"].get(db)
+        if sem is not None:
+            sem.acquire()
+        try:
+            r = data.convert(cfg["databases"][db], name, task[2])
+        finally:
+            if sem is not None:
+                sem.release()
+        data.save_ann(store, name, r); x = r.pop("sig"); ann = r
+    else:
+        x = np.load(os.path.join(store, name + ".sig.npy"), mmap_mode="r"); ann = np.load(os.path.join(store, name + ".ann.npz"))
+    return _features_of(db, name, x, ann, cfg)
+
+
+def _features_of(db, name, x, ann, cfg):
     fs = float(ann["fs"]); nb = cfg["windows"]["beats"]
     beats, si, sv = detect_record(x, fs, cfg["sparse"], _G["det"])
     nw = n_windows(beats, nb); y = window_labels(beats, nw, nb, ann)

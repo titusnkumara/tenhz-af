@@ -205,6 +205,7 @@ input: native}}`, where the function takes `(ecg_float64, fs)` and returns sampl
 
 | key | meaning |
 |---|---|
+| `keep_signals` | `true` (default): raw files are converted once to a signal store (~50 GB) that later stages read; `false`: each worker converts a record in memory and extracts its features directly (no store, about 6x faster on a laptop, bit-identical features; the ArNet comparison and S1 Fig convert again on demand). Per database: `databases.<db>.keep_signals`; `ingest_workers` caps simultaneous conversions of that database |
 | `detector`, `detectors` | QRS detector and its settings |
 | `sparse` | 10 Hz min-max representation (band, chunk length, polarity correction) |
 | `windows.beats` | RR intervals per window (64) |

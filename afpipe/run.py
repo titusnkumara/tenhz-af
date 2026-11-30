@@ -1,5 +1,5 @@
 """Orchestration and command line:  python -m afpipe {download,ingest,extract,train,test,run} -c config.yaml"""
-import argparse, hashlib, json, os, pickle, time
+import argparse, glob, hashlib, json, multiprocessing, os, pickle, time
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
@@ -28,6 +28,14 @@ def check_guard(cfg):
                          f"python tools/train_guard.py --detector {cfg['detector']} (or set senior.temper: null)")
 
 
+def _raw_size(loc, name):
+    """Size of a record's raw files (largest first scheduling)."""
+    if os.path.isfile(loc):
+        return os.path.getsize(loc)
+    fs = glob.glob(os.path.join(loc, name + "*")) or (glob.glob(os.path.join(loc, "*")) if os.path.basename(loc) == name else [])
+    return sum(os.path.getsize(f) for f in fs if os.path.isfile(f))
+
+
 def extract(cfg, dbs, force=False):
     """Detect + features for every record of every database, one process per record; cached per database and detector."""
     check_guard(cfg)
@@ -39,14 +47,24 @@ def extract(cfg, dbs, force=False):
         else:
             todo.append(db)
     if todo:
-        tasks = []
+        tasks, direct, sems = [], {}, {}
+        ctx = multiprocessing.get_context("spawn")
         for db in todo:
-            m = data.manifest(cfg, db)
-            tasks += [(os.path.getsize(os.path.join(cfg["paths"]["store"], db, r + ".sig.npy")), db, r) for r in m["records"]]
-        tasks.sort(reverse=True)                                         # biggest first: better load balance
+            st = os.path.join(cfg["paths"]["store"], db)
+            recs = data.manifest(cfg, db)["records"] if os.path.exists(os.path.join(st, "manifest.json")) else None
+            if recs and all(os.path.exists(os.path.join(st, r + ".sig.npy")) for r in recs):      # from the store
+                tasks += [(os.path.getsize(os.path.join(st, r + ".sig.npy")), (db, r)) for r in recs]
+            else:                                                       # no signals stored -> straight from raw
+                d = cfg["databases"][db]; recs = data.list_records(d, os.path.join(cfg["paths"]["raw"], db)); os.makedirs(st, exist_ok=True)
+                direct[db] = [n for n, _ in recs]
+                sems[db] = ctx.Semaphore(max(1, min(cfg["workers"], d.get("ingest_workers", cfg["workers"]))))
+                tasks += [(_raw_size(loc, n), (db, n, loc)) for n, loc in recs]
+        tasks.sort(key=lambda t: t[0], reverse=True)                     # biggest first: better load balance
         t0 = time.time()
-        with ProcessPoolExecutor(cfg["workers"], initializer=sig.init_worker, initargs=(cfg,)) as ex:
-            res = list(ex.map(sig.process_record, [(db, r) for _, db, r in tasks], chunksize=1))
+        with ProcessPoolExecutor(cfg["workers"], mp_context=ctx, initializer=sig.init_worker, initargs=(cfg, sems)) as ex:
+            res = list(ex.map(sig.process_record, [t for _, t in tasks], chunksize=1))
+        for db, names in direct.items():
+            data.write_manifest(os.path.join(cfg["paths"]["store"], db), names)
         for db in todo:
             rs = sorted((r for r in res if r["db"] == db), key=lambda r: r["name"]); names = [r["name"] for r in rs]
             D = dict(X=np.concatenate([r["X"] for r in rs]), y=np.concatenate([r["y"] for r in rs]),
@@ -101,7 +119,7 @@ def main(argv=None):
     if a.cmd == "download":
         data.download(cfg, a.db)
     elif a.cmd == "ingest":
-        data.ingest(cfg, a.db, a.force)
+        data.ingest(cfg, a.db, a.force, signals=True)
     elif a.cmd == "extract":
         extract(cfg, a.db or sorted(set(cfg["train"] + cfg["test"])), a.force)
     elif a.cmd == "train":
