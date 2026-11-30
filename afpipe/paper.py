@@ -60,6 +60,16 @@ def our_counts(R):
     return pd.DataFrame(C.mean(0), index=R["D"]["names"], columns=["tp", "fp", "fn", "tn"]), C
 
 
+UNTEMPERED = "ours, no noise tempering"
+
+
+def untempered_counts(cfg, R):
+    """Per seed (n_seeds, records, 4) counts of our model with senior.temper switched off (same trained ensembles)."""
+    S = dict(cfg["senior"], temper=None)
+    return np.stack([E.record_counts(R["D"], M.predict_db(None, R["D"], S, p=R["P"][i])[1])[["tp", "fp", "fn", "tn"]].values
+                     for i in range(len(R["seeds"]))])
+
+
 # ----------------------------------------------------------------------------------------------- Table S1, S2
 def table_s1(cfg, F, dbs):
     rows = []
@@ -87,13 +97,16 @@ def table_s2(summ):
 def table_1(cfg, preds, n_boot=2000, seed=0):
     """F1 of ours (mean over seeds) and of each ArNet model on its own windows, same label rule; NSRDB/NSTDB specificity.
     Differences: ours minus competitor, 95% CI from resampling records (patients on IRIDIA-AF) common to both."""
-    rng = np.random.default_rng(seed); rows = []; per_db = {}
+    rng = np.random.default_rng(seed); rows = []; per_db = {}; tempered = bool(cfg["senior"].get("temper"))
     for db in [d for d in AF_DBS + ["nsrdb", "nstdb"] if d in preds]:
         R = preds[db]; ours, C = our_counts(R); g = E.groups(cfg, db); T = load_competitors(cfg, db)
         is_af = db not in E.AF_FREE; fn = _f1 if is_af else _sp
         row = dict(database=NAMES[db], metric="F1" if is_af else "Sp", ours=float(np.mean([fn(c.sum(0)) for c in C])),
                    ours_sd=float(np.std([fn(c.sum(0)) for c in C], ddof=1)) if len(C) > 1 else 0.0)
         per_db[db] = {"ours": ours.sum().values}
+        if tempered:                                      # the same ensembles without noise tempering, for disclosure
+            CU = untempered_counts(cfg, R); row[UNTEMPERED] = float(np.mean([fn(c.sum(0)) for c in CU]))
+            per_db[db][UNTEMPERED] = CU.mean(0).sum(0)
         for mname in COMP:
             if T is None or not (T.model == mname).any():
                 row[mname] = np.nan; continue
@@ -109,8 +122,9 @@ def table_1(cfg, preds, n_boot=2000, seed=0):
     for label, sel in [("Mean of databases (all models present)", af.dropna(subset=COMP)),
                        ("Mean, developer-independent (excluding SHDB-AF)", af[af.database != NAMES["shdb"]].dropna(subset=COMP))]:
         T1 = pd.concat([T1, pd.DataFrame([dict(database=label + f" [{len(sel)}]", metric="F1", ours=sel.ours.mean(),
-                                               **{m: sel[m].mean() for m in COMP})])], ignore_index=True)
-    pooled = {k: sum(per_db[d][k] for d in per_db if d not in E.AF_FREE and all(m in per_db[d] for m in COMP)) for k in ["ours"] + COMP}
+                                               **{m: sel[m].mean() for m in COMP + ([UNTEMPERED] if tempered else [])})])], ignore_index=True)
+    keys = ["ours"] + COMP + ([UNTEMPERED] if tempered else [])
+    pooled = {k: sum(per_db[d][k] for d in per_db if d not in E.AF_FREE and all(m in per_db[d] for m in COMP)) for k in keys}
     if all(isinstance(v, np.ndarray) for v in pooled.values()):
         T1 = pd.concat([T1, pd.DataFrame([dict(database="Pooled windows (dominated by the largest databases)", metric="F1",
                                                **{k: float(_f1(v)) for k, v in pooled.items()})])], ignore_index=True)
@@ -126,6 +140,8 @@ def fig_2(T1, out):
         if col not in d or d[col].isna().all():
             continue
         ax.errorbar(x + off, d[col], yerr=d["ours_sd"] if col == "ours" else None, fmt=mk, color=COLORS[col], ms=5, lw=1, capsize=2, label=lab)
+        if col == "ours" and UNTEMPERED in d and d[UNTEMPERED].notna().any():
+            ax.plot(x + off, d[UNTEMPERED], "o", mfc="none", mec=COLORS[col], ms=5, mew=0.8, label="Ours without noise tempering")
     ax.set_xticks(x, d.database); ax.set_ylabel("F1 (%)"); ax.set_title("Cross-database F1 by test database (trained on MITDB only)", loc="left")
     ax.legend(frameon=False, loc="lower left", ncol=1); ax.margins(x=0.05)
     _save(fig, out, "fig2_cross_database_f1")
