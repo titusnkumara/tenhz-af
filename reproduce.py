@@ -126,6 +126,8 @@ def main(argv=None):
     emit("table_1_vs_arnet", T1, "Table 1. Ours vs ArNetECG and ArNet2 under identical labels",
          "F1 (%) on each model's own windows; specificity for NSRDB and NSTDB. Differences: ours − competitor, 95% CI resampling records.")
     P.fig_2(T1, fig)
+    emit("table_S10_sampling_uncertainty", P.sampling_uncertainty(cfg, preds), "Table S10. Patient-sampling uncertainty of all three models",
+         P.sampling_uncertainty.__doc__)
     emit("table_3_error_decomposition", P.table_3(preds, cfg["senior"]), "Table 3. Error decomposition (F1 points)", P.table_3.__doc__.split("\n", 1)[1].strip())
     emit("table_S3_ablation", P.table_s3(cfg, preds), "Table S3. Ablation of the senior stage", P.table_s3.__doc__)
     es = P.ensemble_size(cfg, models, preds); es.to_csv(os.path.join(tab, "figS4_ensemble_size.csv"), index=False); P.fig_s4(es, fig)

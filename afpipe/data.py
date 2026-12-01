@@ -25,7 +25,7 @@ DEFAULTS = {
                  "val_frac": 0.3, "cv": 10, "seed": 7},
     "senior": {"kde_width": 0.05, "peak_prom": 0.01, "min_windows": 50, "hmm": [0.99, 0.95],
                "hr": [20, 300], "noise_thresh": 2.0, "adaptive": True, "temper": None},
-    "eval": {"n_boot": 1000, "seed": 7},
+    "eval": {"n_boot": 2000, "seed": 7},
 }
 
 

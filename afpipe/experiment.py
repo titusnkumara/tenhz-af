@@ -104,8 +104,14 @@ def rates(tp, fp, fn, tn):
     return dict(se=se, sp=sp, ppv=ppv, f1=200 * tp / max(2 * tp + fp + fn, 1e-12))
 
 
-def bootstrap_f1(per_unit, n_boot=1000, seed=7, metric="f1"):
-    """95% CI resampling units (recordings or patients); per_unit = (n_units, 4) counts."""
+def draws(cfg, n):
+    """The one bootstrap of the paper: cfg eval n_boot resamples of n units (patients, or recordings where no patient id
+    exists) with cfg eval seed. Drawn afresh per database, so every model and every table resamples the same patients."""
+    return np.random.default_rng(cfg["eval"]["seed"]).integers(0, n, (cfg["eval"]["n_boot"], n))
+
+
+def bootstrap_f1(per_unit, n_boot=2000, seed=7, metric="f1"):
+    """95% CI resampling units (recordings or patients); per_unit = (n_units, 4) counts. Same draw as draws(cfg, n)."""
     rng = np.random.default_rng(seed); idx = rng.integers(0, len(per_unit), (n_boot, len(per_unit))); c = per_unit[idx].sum(1)
     tp, fp, fn, tn = c[:, 0], c[:, 1], c[:, 2], c[:, 3]
     v = 200 * tp / np.maximum(2 * tp + fp + fn, 1e-12) if metric == "f1" else 100 * tn / np.maximum(tn + fp, 1e-12)

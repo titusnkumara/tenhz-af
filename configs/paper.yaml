@@ -39,4 +39,4 @@ ensemble: {n_juniors: 100, bag: [8, 12], max_af: 160, max_nonaf: 160, nonaf_if_n
 senior: {kde_width: 0.05, peak_prom: 0.01, min_windows: 50, hmm: [0.99, 0.95], hr: [20, 300], noise_thresh: 2.0, adaptive: true,
          temper: {below_db: 3, alpha: 0}}   # windows with a 10 Hz noise estimate below 3 dB give no evidence to the HMM;
                                             # temper: null reproduces the model without noise tempering
-eval: {n_boot: 1000, seed: 7}
+eval: {n_boot: 2000, seed: 7}

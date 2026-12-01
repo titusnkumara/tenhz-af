@@ -94,10 +94,10 @@ def table_s2(summ):
 
 
 # ----------------------------------------------------------------------------------------------- Table 1, Fig 2
-def table_1(cfg, preds, n_boot=2000, seed=0):
+def table_1(cfg, preds):
     """F1 of ours (mean over seeds) and of each ArNet model on its own windows, same label rule; NSRDB/NSTDB specificity.
-    Differences: ours minus competitor, 95% CI from resampling records (patients on IRIDIA-AF) common to both."""
-    rng = np.random.default_rng(seed); rows = []; per_db = {}; tempered = bool(cfg["senior"].get("temper"))
+    Differences: ours minus competitor, 95% CI from resampling records (patients on IRIDIA-AF) common to both (E.draws)."""
+    rows = []; per_db = {}; tempered = bool(cfg["senior"].get("temper"))
     for db in [d for d in AF_DBS + ["nsrdb", "nstdb"] if d in preds]:
         R = preds[db]; ours, C = our_counts(R); g = E.groups(cfg, db); T = load_competitors(cfg, db)
         is_af = db not in E.AF_FREE; fn = _f1 if is_af else _sp
@@ -114,7 +114,7 @@ def table_1(cfg, preds, n_boot=2000, seed=0):
             common = [r for r in ours.index if r in cc.index]
             units = np.array([g.get(r, r) for r in common]); uu, inv = np.unique(units, return_inverse=True)
             a = np.zeros((len(uu), 4)); b = np.zeros((len(uu), 4)); np.add.at(a, inv, ours.loc[common].values); np.add.at(b, inv, cc.loc[common].values)
-            idx = rng.integers(0, len(uu), (n_boot, len(uu))); d = fn(a[idx].sum(1)) - fn(b[idx].sum(1))
+            idx = E.draws(cfg, len(uu)); d = fn(a[idx].sum(1)) - fn(b[idx].sum(1))
             row[f"ours−{mname}"] = float(fn(a.sum(0)) - fn(b.sum(0))); row[f"ours−{mname} 95% CI"] = f"[{np.nanpercentile(d, 2.5):+.2f}, {np.nanpercentile(d, 97.5):+.2f}]"
         rows.append(row)
     T1 = pd.DataFrame(rows)
@@ -129,6 +129,50 @@ def table_1(cfg, preds, n_boot=2000, seed=0):
         T1 = pd.concat([T1, pd.DataFrame([dict(database="Pooled windows (dominated by the largest databases)", metric="F1",
                                                **{k: float(_f1(v)) for k, v in pooled.items()})])], ignore_index=True)
     return T1
+
+
+def sampling_uncertainty(cfg, preds):
+    """Patient-sampling uncertainty of all three models, from one joint bootstrap. Within each AF database, patients
+    (recordings where no patient id exists) present for all three models are resampled with replacement; the same draw
+    scores ours (counts averaged over seeds), ArNetECG and ArNet2. Databases are resampled independently. Per database:
+    F1 (ours: mean over seeds, as in Table 1) and 95% CI of each model. Summary rows: equal-weight mean F1 of each model with its 95% CI, paired 95% CIs of the
+    differences between means, and the share of draws in which each model has the highest mean ('first, %')."""
+    models = ["ours"] + COMP; rows = []; B = {}
+    for db in [d for d in AF_DBS if d in preds]:
+        T = load_competitors(cfg, db)
+        if T is None or not all((T.model == m).any() for m in COMP):
+            continue
+        ours, C = our_counts(preds[db]); cc = {m: comp_counts(T, m) for m in COMP}; g = E.groups(cfg, db)
+        common = [r for r in ours.index if all(r in cc[m].index for m in COMP)]
+        uu, inv = np.unique(np.array([g.get(r, r) for r in common]), return_inverse=True)
+        X = {}
+        for m in models:
+            v = (ours if m == "ours" else cc[m]).loc[common][["tp", "fp", "fn", "tn"]].values
+            X[m] = np.zeros((len(uu), 4)); np.add.at(X[m], inv, v)
+        idx = E.draws(cfg, len(uu))
+        row = dict(database=NAMES[db], units=len(uu))
+        B[db] = {}
+        for m in models:
+            b = _f1(X[m][idx].sum(1)); B[db][m] = b; lo, hi = np.nanpercentile(b, [2.5, 97.5])
+            row[m] = float(np.mean([_f1(c.sum(0)) for c in C]) if m == "ours" else _f1(X[m].sum(0))); row[f"{m} 95% CI"] = f"[{lo:.2f}, {hi:.2f}]"; row[f"{m} CI width"] = float(hi - lo)
+        rows.append(row)
+    pairs = [("ours", "ArNetECG"), ("ours", "ArNet2"), ("ArNetECG", "ArNet2")]
+    for label, dbs in [("Mean, 7 AF databases", list(B)), ("Mean without SHDB-AF", [d for d in B if d != "shdb"])]:
+        if not dbs:
+            continue
+        M_ = {m: np.mean([B[d][m] for d in dbs], 0) for m in models}
+        row = dict(database=label + f" [{len(dbs)}]", units=sum(rows[[r["database"] for r in rows].index(NAMES[d])]["units"] for d in dbs))
+        best = np.argmax(np.stack([M_[m] for m in models]), 0)
+        for k, m in enumerate(models):
+            lo, hi = np.nanpercentile(M_[m], [2.5, 97.5])
+            row[m] = float(np.mean([rows[[r["database"] for r in rows].index(NAMES[d])][m] for d in dbs]))
+            row[f"{m} 95% CI"] = f"[{lo:.2f}, {hi:.2f}]"; row[f"{m} CI width"] = float(hi - lo)
+            row[f"{m} first (%)"] = float(100 * (best == k).mean())
+        for a_, b_ in pairs:
+            d = M_[a_] - M_[b_]; lo, hi = np.nanpercentile(d, [2.5, 97.5])
+            row[f"{a_}−{b_}"] = float(row[a_] - row[b_]); row[f"{a_}−{b_} 95% CI"] = f"[{lo:+.2f}, {hi:+.2f}]"
+        rows.append(row)
+    return pd.DataFrame(rows)
 
 
 def fig_2(T1, out):
@@ -360,7 +404,7 @@ def _epoch_cover(t0, t1, n_ep, ep):
     return cover
 
 
-def table_2(cfg, preds, n_boot=2000, seed=0):
+def table_2(cfg, preds):
     """Lithuanian cohort on one grid of 30 s epochs: an epoch is AF if more than half of its reference beats are AF; a model
     calls it AF if its AF windows cover more than half of it. Ours: majority over seeds. 95% CI resamples patients;
     burden MAE = mean absolute AF-burden error per patient (percentage points)."""
@@ -383,11 +427,11 @@ def table_2(cfg, preds, n_boot=2000, seed=0):
         for mname, c in calls.items():
             c = c[lab]; yy = y[lab]
             per[mname].append([(c & yy).sum(), (c & ~yy).sum(), (~c & yy).sum(), (~c & ~yy).sum(), 100 * abs(c.mean() - yy.mean())])
-    rng = np.random.default_rng(seed); rows = []
+    rows = []
     for mname, v in per.items():
         if not v:
             continue
-        v = np.array(v, float); c = v[:, :4]; idx = rng.integers(0, len(v), (n_boot, len(v))); bs = _f1(c[idx].sum(1))
+        v = np.array(v, float); c = v[:, :4]; idx = E.draws(cfg, len(v)); bs = _f1(c[idx].sum(1))
         tp, fp, fn, tn = c.sum(0)
         rows.append({"model": mname, "patients": len(v), "F1": float(_f1(c.sum(0))), "95% CI": f"{np.percentile(bs, 2.5):.1f}–{np.percentile(bs, 97.5):.1f}",
                      "Se": 100 * tp / (tp + fn), "Sp": 100 * tn / (tn + fp), "PPV": 100 * tp / max(tp + fp, 1), "burden MAE (pp)": v[:, 4].mean(),
@@ -414,7 +458,7 @@ def _project(t0, t1, c0, c1, cp):
 HG_INDEP = ["afdb", "ltaf", "sph", "sphdb", "iridia"]   # developer-independent databases; Lithuania reported separately (ArNet2 depends on its beat source there)
 
 
-def table_s9(cfg, preds, n_boot=5000, seed=7):
+def table_s9(cfg, preds):
     """Home-ground index. Both networks are mapped onto our windows (time-weighted majority of their calls, at least half of
     the window covered); ours is the majority over seeds. A = both networks agree and are right while ours is wrong;
     D = both agree and are wrong while ours is right. Index = A/(A+D): when both networks dispute our call, how often the
@@ -422,7 +466,7 @@ def table_s9(cfg, preds, n_boot=5000, seed=7):
     (records where no patient identifier exists). Last rows: SHDB-AF minus the pooled index of the developer-independent
     databases (AFDB, LTAFDB, SPH, SPHDB, IRIDIA-AF; then with Lithuania), each database resampled separately; two-sided
     bootstrap p."""
-    rng = np.random.default_rng(seed); per = {}
+    per = {}; n_boot = cfg["eval"]["n_boot"]
     for db in [d for d in AF_DBS if d in preds]:
         R = preds[db]; D = R["D"]; T = load_competitors(cfg, db)
         if T is None or not all((T.model == m).any() for m in COMP):
@@ -453,7 +497,7 @@ def table_s9(cfg, preds, n_boot=5000, seed=7):
 
     rows = []
     for db, c in per.items():
-        bs = idx(c[rng.integers(0, len(c), (n_boot, len(c)))].sum(1)); bi = idx(c[rng.integers(0, len(c), (n_boot, len(c)))].sum(1), 2)
+        cb = c[E.draws(cfg, len(c))].sum(1); bs = idx(cb); bi = idx(cb, 2)
         s = c.sum(0)
         rows.append({"database": NAMES[db], "units": len(c), "A": int(s[0]), "D": int(s[1]), "index": float(idx(s)),
                      "95% CI": f"[{np.percentile(bs, 2.5):.2f}, {np.percentile(bs, 97.5):.2f}]",
@@ -466,8 +510,8 @@ def table_s9(cfg, preds, n_boot=5000, seed=7):
                 continue
             row = {"database": label}
             for j, sfx in [(0, ""), (2, " interior")]:
-                H = per["shdb"]; hb = idx(H[rng.integers(0, len(H), (n_boot, len(H)))].sum(1), j)
-                pool = sum(per[d][rng.integers(0, len(per[d]), (n_boot, len(per[d])))].sum(1) for d in ind); pb = idx(pool, j)
+                H = per["shdb"]; hb = idx(H[E.draws(cfg, len(H))].sum(1), j)
+                pool = sum(per[d][E.draws(cfg, len(per[d]))].sum(1) for d in ind); pb = idx(pool, j)
                 dd = hb - pb; obs = float(idx(H.sum(0), j) - idx(sum(per[d].sum(0) for d in ind), j))
                 row["index" + sfx] = obs; row["95% CI" + sfx] = f"[{np.percentile(dd, 2.5):+.2f}, {np.percentile(dd, 97.5):+.2f}]"
                 row["p" + sfx] = float(max(2 * min((dd <= 0).mean(), (dd >= 0).mean()), 1 / n_boot))
