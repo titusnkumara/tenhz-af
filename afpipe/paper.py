@@ -395,6 +395,86 @@ def table_2(cfg, preds, n_boot=2000, seed=0):
     return pd.DataFrame(rows)
 
 
+# ----------------------------------------------------------------------------------------------- Table S9
+def _project(t0, t1, c0, c1, cp):
+    """Time-weighted share of AF calls of the windows (c0, c1, cp) that overlap each window [t0, t1], and the covered share."""
+    o = np.argsort(c0); c0, c1, cp = c0[o], c1[o], cp[o]
+    share = np.full(len(t0), np.nan); cover = np.zeros(len(t0))
+    lo = np.searchsorted(c1, t0, side="right"); hi = np.searchsorted(c0, t1, side="left")
+    for i in range(len(t0)):
+        a, b = lo[i], hi[i]
+        if b <= a:
+            continue
+        ov = np.clip(np.minimum(c1[a:b], t1[i]) - np.maximum(c0[a:b], t0[i]), 0, None); s = ov.sum()
+        if s > 0:
+            share[i] = (ov * cp[a:b]).sum() / s; cover[i] = s / (t1[i] - t0[i])
+    return share, cover
+
+
+HG_INDEP = ["afdb", "ltaf", "sph", "sphdb", "iridia"]   # developer-independent databases; Lithuania reported separately (ArNet2 depends on its beat source there)
+
+
+def table_s9(cfg, preds, n_boot=5000, seed=7):
+    """Home-ground index. Both networks are mapped onto our windows (time-weighted majority of their calls, at least half of
+    the window covered); ours is the majority over seeds. A = both networks agree and are right while ours is wrong;
+    D = both agree and are wrong while ours is right. Index = A/(A+D): when both networks dispute our call, how often the
+    reference sides with them. 'Interior' leaves out windows next to an AF/non-AF label change. 95% CIs resample patients
+    (records where no patient identifier exists). Last rows: SHDB-AF minus the pooled index of the developer-independent
+    databases (AFDB, LTAFDB, SPH, SPHDB, IRIDIA-AF; then with Lithuania), each database resampled separately; two-sided
+    bootstrap p."""
+    rng = np.random.default_rng(seed); per = {}
+    for db in [d for d in AF_DBS if d in preds]:
+        R = preds[db]; D = R["D"]; T = load_competitors(cfg, db)
+        if T is None or not all((T.model == m).any() for m in COMP):
+            continue
+        names = np.asarray(D["names"]); rid = D["rid"]; t0 = D["t0"]; t1 = D["t1"]; y = D["y"] == 1
+        ours = R["PRED"].mean(0) > 0.5; call = {}; ok = np.ones(len(y), bool)
+        for m in COMP:
+            sh = np.full(len(y), np.nan); cv = np.zeros(len(y)); Tm = T[T.model == m]
+            for r, g in Tm.groupby("record"):
+                k = np.where(names[rid] == r)[0]
+                if len(k):
+                    sh[k], cv[k] = _project(t0[k], t1[k], g.t_start.values.astype(float), g.t_end.values.astype(float), (g.pred.values == 1).astype(float))
+            ok &= ~np.isnan(sh) & (cv >= 0.5); call[m] = sh > 0.5
+        agree = call[COMP[0]] == call[COMP[1]]
+        A = ok & (ours != y) & agree & (call[COMP[0]] == y); Dw = ok & (ours == y) & agree & (call[COMP[0]] != y)
+        edge = np.zeros(len(y), bool)
+        for i in range(len(names)):
+            k = np.where(rid == i)[0]; k = k[np.argsort(t0[k])]; yy = y[k]; e = np.zeros(len(k), bool)
+            e[1:] |= yy[1:] != yy[:-1]; e[:-1] |= yy[:-1] != yy[1:]; edge[k] = e
+        g = E.groups(cfg, db); units = np.array([g.get(n, n) for n in names]); uu, inv = np.unique(units, return_inverse=True)
+        c = np.zeros((len(uu), 4)); w = inv[rid]
+        for j, v in enumerate([A, Dw, A & ~edge, Dw & ~edge]):
+            np.add.at(c[:, j], w[v], 1)
+        per[db] = c
+
+    def idx(c, j=0):
+        return c[..., j] / np.maximum(c[..., j] + c[..., j + 1], 1)
+
+    rows = []
+    for db, c in per.items():
+        bs = idx(c[rng.integers(0, len(c), (n_boot, len(c)))].sum(1)); bi = idx(c[rng.integers(0, len(c), (n_boot, len(c)))].sum(1), 2)
+        s = c.sum(0)
+        rows.append({"database": NAMES[db], "units": len(c), "A": int(s[0]), "D": int(s[1]), "index": float(idx(s)),
+                     "95% CI": f"[{np.percentile(bs, 2.5):.2f}, {np.percentile(bs, 97.5):.2f}]",
+                     "A interior": int(s[2]), "D interior": int(s[3]), "index interior": float(idx(s, 2)),
+                     "95% CI interior": f"[{np.percentile(bi, 2.5):.2f}, {np.percentile(bi, 97.5):.2f}]"})
+    if "shdb" in per:
+        for label, ind in [("SHDB-AF minus AFDB, LTAFDB, SPH, SPHDB, IRIDIA-AF", HG_INDEP), ("SHDB-AF minus the same with Lithuania", HG_INDEP + ["lithuania"])]:
+            ind = [d for d in ind if d in per]
+            if not ind:
+                continue
+            row = {"database": label}
+            for j, sfx in [(0, ""), (2, " interior")]:
+                H = per["shdb"]; hb = idx(H[rng.integers(0, len(H), (n_boot, len(H)))].sum(1), j)
+                pool = sum(per[d][rng.integers(0, len(per[d]), (n_boot, len(per[d])))].sum(1) for d in ind); pb = idx(pool, j)
+                dd = hb - pb; obs = float(idx(H.sum(0), j) - idx(sum(per[d].sum(0) for d in ind), j))
+                row["index" + sfx] = obs; row["95% CI" + sfx] = f"[{np.percentile(dd, 2.5):+.2f}, {np.percentile(dd, 97.5):+.2f}]"
+                row["p" + sfx] = float(max(2 * min((dd <= 0).mean(), (dd >= 0).mean()), 1 / n_boot))
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
 # ----------------------------------------------------------------------------------------------- CinC 2017
 def table_cinc(cfg, preds):
     """Recordings that hold at least one full 64-beat window (the paper model's unit); a recording is AF if any window is

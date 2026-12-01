@@ -138,6 +138,7 @@ def main(argv=None):
     fc = P.feature_contributions(models, preds); P.fig_s6(fc, fig); emit("figS6_feature_contributions", fc, "Fig S6 data. Feature contributions")
     emit("table_S4_burden_error", P.table_s4(cfg, preds), "Table S4. Absolute AF-burden error per recording (percentage points)", P.table_s4.__doc__)
     emit("table_2_lithuania_30s", P.table_2(cfg, preds), "Table 2. Lithuanian cohort on one 30 s epoch grid", P.table_2.__doc__)
+    emit("table_S9_home_ground", P.table_s9(cfg, preds), "Table S9. Home-ground index: whom the reference sides with when both networks dispute our call", P.table_s9.__doc__)
     emit("table_cinc2017", P.table_cinc(cfg, preds), "CinC 2017: recordings with at least one 64-beat window", P.table_cinc.__doc__)
     # benchmark dependence and patient-level disagreement (Figs 4-6)
     S6 = P.benchmark_subsets(T1)
