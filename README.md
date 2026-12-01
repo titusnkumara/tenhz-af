@@ -36,7 +36,7 @@ Both networks are run with the pretrained weights published by their developers 
   geography, ages and sexes. *npj Digit Med.* 2023;6:44.
   [doi:10.1038/s41746-023-00791-1](https://doi.org/10.1038/s41746-023-00791-1)
 
-**Head to head**, one network at a time (record-bootstrap 95% CI of the F1 difference excludes zero):
+**Head to head**, one network at a time (patient-bootstrap 95% CI of the F1 difference excludes zero):
 
 | | vs ArNetECG | vs ArNet2 |
 |---|---|---|
@@ -157,7 +157,8 @@ ArNet2 (`results/competitors/`), and writes every table and figure to `results/p
 |---|---|
 | table_S1_databases | records, patients, hours, stored rate, labelled and AF windows |
 | table_S2_cross_database | our Se, Sp, PPV, F1 (mean ± SD of 10 seeds), patient-level 95% CI, AUC |
-| table_1_vs_arnet, fig2 | ours vs ArNetECG and ArNet2 per database under the same labels, record-bootstrap differences, equal-weight, developer-independent and pooled means |
+| table_1_vs_arnet, fig2 | ours vs ArNetECG and ArNet2 per database under the same labels, patient-bootstrap differences, equal-weight, developer-independent and pooled means |
+| table_S10_sampling_uncertainty | patient-bootstrap F1 and 95% CI of all three models per database and for the means; paired differences of means; share of resamples with the highest mean |
 | table_3_error_decomposition | threshold, record and ranking loss; share recovered by recalibration |
 | table_S3_ablation | senior-stage components removed one at a time, including noise tempering |
 | figS4_ensemble_size | F1 against the number of juniors |
@@ -169,6 +170,7 @@ ArNet2 (`results/competitors/`), and writes every table and figure to `results/p
 | table_S6_benchmark_subsets, fig4 | every subset of the AF databases: which model wins by equal-weight mean F1 |
 | fig5_record_errors, fig5_fragility, fig5 | per-recording errors of ours vs ArNetECG; database gaps as recordings are removed |
 | fig6_recordings, fig6 | recordings where the two models reach opposite verdicts |
+| table_S9_home_ground | home-ground index A/(A+D): when both networks dispute our call, how often the reference sides with them |
 | table_4_review, table_S7_review_flagged, fig7 | simulated human review: strips confirmed per recording, triage, flagged positives |
 | table_5_training_data | leave-one-database-out retraining on 6/24/96 h pools from the other databases |
 
@@ -212,7 +214,7 @@ input: native}}`, where the function takes `(ecg_float64, fs)` and returns sampl
 | `train`, `test`, `seeds` | training and test databases; one model per seed |
 | `ensemble` | number of juniors, features per junior, windows per junior, CV folds |
 | `senior` | KDE bandwidth and prominence, HMM stay probabilities, heart-rate bounds, noise override, noise tempering (`temper: {below_db: 3, alpha: 0}`; `null` turns it off) |
-| `eval` | bootstrap settings |
+| `eval` | bootstrap: `n_boot` resamples of patients (recordings where no patient id exists) with `seed`, drawn once per database and shared by every model and table (2000, 7) |
 
 ## Notes on the protocol
 
