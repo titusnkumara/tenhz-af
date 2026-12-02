@@ -598,7 +598,11 @@ def fig_4(T1, sub, out):
         d = t[f"ours−{comp}"].values.astype(float); ci = np.array([_parse_ci(s) for s in t[f"ours−{comp} 95% CI"]])
         a.errorbar(d, y + off, xerr=[d - ci[:, 0], ci[:, 1] - d], fmt="o", ms=4, color=COLORS[comp], lw=1, capsize=2, label=f"ours − {LABELS.get(comp, comp)}")
     a.axvline(0, color="0.5", lw=0.8, ls="--"); a.set_yticks(y, t.database); a.set_xlabel("F1 difference, ours − network (points)")
-    a.set_title("Per-database differences go both ways", loc="left"); a.legend(frameon=False, loc="upper right"); a.margins(y=0.06)
+    a.set_title("Per-database differences go both ways", loc="left"); a.margins(y=0.06)
+    if len(COMP) == 2:
+        a.legend(frameon=False, loc="upper right")
+    else:                                                # more networks: legend below the panel, clear of the data
+        a.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2)
     win = sub.groupby("k").winner.value_counts(normalize=True).unstack(fill_value=0) * 100; cnt = sub.groupby("k").size()
     bottom = np.zeros(len(win))
     for m, lab in [("ours", "ours (10 Hz)")] + [(c, LABELS.get(c, c)) for c in COMP]:
