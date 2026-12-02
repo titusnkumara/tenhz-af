@@ -11,7 +11,7 @@ in about 15 s on a laptop.
 Without retraining, on seven external AF databases (435 recordings, 18,191 h, 1.20 million windows):
 
 * F1 above 95% on four of the seven: SPH 99.81, LTAFDB 97.19, AFDB 97.01, IRIDIA-AF 95.48.
-* Mean F1 94.02% over the seven databases and 93.86% pooled over all windows, the highest of the three models tested
+* Mean F1 94.02% over the seven databases and 93.86% pooled over all windows, the highest of the five models tested
   on both. Noise tempering was added after a first evaluation on these databases; without it the model scores 92.95%
   and 93.49% (row below; see [Noise tempering](#notes-on-the-protocol)).
 * Specificity 99.25% on 18 day-long sinus-rhythm recordings (NSRDB).
@@ -22,12 +22,15 @@ Without retraining, on seven external AF databases (435 recordings, 18,191 h, 1.
 | this detector without noise tempering | 97.05 | 96.97 | 86.85 | 94.12 | 91.22 | 95.42 | 88.99 | 92.95 | 93.49 |
 | [ArNetECG](https://doi.org/10.1109/JBHI.2024.3404877) (deep network, raw ECG, 200 Hz) | 91.85 | 96.00 | 93.09 | 99.33 | 96.18 | 87.42 | 88.32 | 93.17 | 90.95 |
 | [ArNet2](https://doi.org/10.1038/s41746-023-00791-1) (deep network, RR intervals) | 97.03 | 97.44 | 92.96 | 94.80 | 93.77 | 96.02 | 52.87 | 89.27 | 86.38 |
+| [ECGFounder](https://doi.org/10.1056/AIoa2401033) (foundation model, single lead, 500 Hz) | 95.23 | 95.09 | 81.85 | 94.22 | 97.96 | 89.52 | 63.41 | 88.18 | 84.37 |
+| [Net1D](https://github.com/hsd1503/resnet1d) (Hong et al., trained on CinC 2017, 300 Hz) | 86.36 | 94.38 | 87.79 | 93.21 | 85.07 | 92.20 | 82.68 | 88.81 | 90.02 |
 
 Every labelled window is scored under identical labels; ours is the mean of 10 seeds.
 † SHDB-AF was assembled by the developers of ArNetECG and ArNet2.
 
-Both networks are run with the pretrained weights published by their developers in
-[AFtoolkit](https://github.com/aim-lab/AFtoolkit), unchanged:
+Every network is run with the weights and decision rule released by its developers, unchanged. ArNetECG and ArNet2 come
+from [AFtoolkit](https://github.com/aim-lab/AFtoolkit); ECGFounder and Net1D run with
+[tools/pytorch_competitors](tools/pytorch_competitors/README.md):
 
 * ArNetECG, published as RawECGNet: Ben-Moshe N, Tsutsui K, Biton Brimer S, Zvuloni E, Sörnmo L, Behar JA. RawECGNet: deep
   learning generalization for atrial fibrillation detection from the raw ECG. *IEEE J Biomed Health Inform.*
@@ -35,6 +38,10 @@ Both networks are run with the pretrained weights published by their developers 
 * ArNet2: Biton S, et al. Generalizable and robust deep learning algorithm for atrial fibrillation diagnosis across
   geography, ages and sexes. *npj Digit Med.* 2023;6:44.
   [doi:10.1038/s41746-023-00791-1](https://doi.org/10.1038/s41746-023-00791-1)
+* ECGFounder: Li J, Aguirre AD, Junior VM, Jin J, Liu C, Zhong L, et al. An electrocardiogram foundation model built on
+  over 10 million recordings. *NEJM AI.* 2025;2(7). [doi:10.1056/AIoa2401033](https://doi.org/10.1056/AIoa2401033)
+* Net1D: Hong S. resnet1d, with a Net1D trained on the PhysioNet/CinC Challenge 2017 data [software].
+  https://github.com/hsd1503/resnet1d (CinC 2017 is its training data, so its CinC score is not an external test)
 
 **Head to head**, one network at a time (patient-bootstrap 95% CI of the F1 difference excludes zero):
 
@@ -44,6 +51,9 @@ Both networks are run with the pretrained weights published by their developers 
 | no significant difference | LTAFDB, Lithuania | AFDB, LTAFDB, SPHDB, IRIDIA-AF |
 | this detector significantly worse | SHDB-AF (−6.25), SPHDB (−4.74) | SHDB-AF (−6.12) |
 
+Against ECGFounder and Net1D this detector is never significantly worse: better than ECGFounder on LTAFDB, SPH, IRIDIA-AF
+and Lithuania, better than Net1D on AFDB, LTAFDB, SPH, IRIDIA-AF and Lithuania, and indistinguishable elsewhere.
+
 Confidence intervals and specificity on NSRDB and NSTDB are in
 [docs/tables/table_1_vs_arnet.csv](docs/tables/table_1_vs_arnet.csv).
 
@@ -52,8 +62,8 @@ Confidence intervals and specificity on NSRDB and NSTDB are in
 ## What the comparison shows
 
 **The winner depends on the databases you test on.** Across all 127 subsets of the seven databases, this detector ranks
-first in 47%, ArNet2 in 28% and ArNetECG in 24%. With three or fewer databases, as most papers use, each model can show a
-3–5-point lead. Switching off noise tempering alone hands the seven-database mean back to ArNetECG (93.17% vs 92.95%).
+first in 47%, ArNet2 in 27%, ArNetECG in 23%, ECGFounder in 3% and Net1D in none. With three or fewer databases, as most
+papers use, any of the three leading models can show a 3–5-point lead. Switching off noise tempering alone hands the seven-database mean back to ArNetECG (93.17% vs 92.95%).
 
 ![Benchmark dependence](docs/figures/fig4_benchmark_dependence.png)
 
@@ -157,8 +167,8 @@ ArNet2 (`results/competitors/`), and writes every table and figure to `results/p
 |---|---|
 | table_S1_databases | records, patients, hours, stored rate, labelled and AF windows |
 | table_S2_cross_database | our Se, Sp, PPV, F1 (mean ± SD of 10 seeds), patient-level 95% CI, AUC |
-| table_1_vs_arnet, fig2 | ours vs ArNetECG and ArNet2 per database under the same labels, patient-bootstrap differences, equal-weight, developer-independent and pooled means |
-| table_S10_sampling_uncertainty | patient-bootstrap F1 and 95% CI of all three models per database and for the means; paired differences of means; share of resamples with the highest mean |
+| table_1_vs_arnet, fig2 | ours vs each competitor network (config key `competitors`) per database under the same labels, patient-bootstrap differences, equal-weight, developer-independent and pooled means |
+| table_S10_sampling_uncertainty | patient-bootstrap F1 and 95% CI of every model per database and for the means; paired differences of means; share of resamples with the highest mean |
 | table_3_error_decomposition | threshold, record and ranking loss; share recovered by recalibration |
 | table_S3_ablation | senior-stage components removed one at a time, including noise tempering |
 | figS4_ensemble_size | F1 against the number of juniors |
@@ -166,11 +176,11 @@ ArNet2 (`results/competitors/`), and writes every table and figure to `results/p
 | figS5_error_concentration, figS6_feature_contributions | where errors sit; what drives the logit |
 | table_S4_burden_error | per-recording AF-burden error, Wilcoxon tests, wins/ties/losses |
 | table_2_lithuania_30s | Lithuanian cohort, all models on one 30 s epoch grid |
-| table_cinc2017 | CinC strips holding at least one 64-beat window, ours vs ArNet |
+| table_cinc2017 | CinC strips holding at least one 64-beat window, ours vs the networks |
 | table_S6_benchmark_subsets, fig4 | every subset of the AF databases: which model wins by equal-weight mean F1 |
 | fig5_record_errors, fig5_fragility, fig5 | per-recording errors of ours vs ArNetECG; database gaps as recordings are removed |
 | fig6_recordings, fig6 | recordings where the two models reach opposite verdicts |
-| table_S9_home_ground | home-ground index A/(A+D): when both networks dispute our call, how often the reference sides with them |
+| table_S9_home_ground | home-ground index A/(A+D): when both AIM Lab networks dispute our call, how often the reference sides with them |
 | table_4_review, table_S7_review_flagged, fig7 | simulated human review: strips confirmed per recording, triage, flagged positives |
 | table_5_training_data | leave-one-database-out retraining on 6/24/96 h pools from the other databases |
 
@@ -223,12 +233,15 @@ input: native}}`, where the function takes `(ecg_float64, fs)` and returns sampl
   excluded. Every labelled window is scored; no window is removed for noise.
 * SPH: `afdata4` is a sample-for-sample copy of `afdata` and is excluded.
 * CinC 2017: a recording is AF if its label is `A`; the `Other` and noisy classes count as non-AF.
+* The paper's tables use all four networks: `configs/paper_4nets.yaml` (the default `configs/paper.yaml` uses ArNetECG and
+  ArNet2, which `reproduce.py` runs itself; ECGFounder and Net1D outputs come from `tools/pytorch_competitors`).
 * ArNetECG and ArNet2 return a constant for a recording that has a single window (they need neighbouring windows), so
   such recordings are fed that window twice; on CinC every window is fed as a duplicated pair.
 * ArNet2 is fed Pan-Tompkins beats (neurokit2 `pantompkins1985`); its numbers therefore differ slightly from runs that use
   other beat sources.
 * Operating range: the detector needs 64 beats, so it is built for continuous recordings. Of the 8,528 CinC 2017
-  strips, 787 hold a 64-beat window (F1 77.30%, 78.15% without noise tempering; ArNetECG 83.97%, ArNet2 77.70%). On
+  strips, 787 hold a 64-beat window (F1 77.30%, 78.15% without noise tempering; ArNetECG 83.97%, ArNet2 77.70%, ECGFounder 48.11%, Net1D 73.41% on its own
+  training data). On
   NSTDB, specificity is 100% down to 12 dB, 69.2% at 6 dB, 79.5% at 0 dB and 100% at −6 dB (91.11% overall; without
   noise tempering 48.2% at 0 dB and 82.72% overall). The drop at 6 dB is where the 10 Hz QRS detector itself starts to
   miss and invent beats; with reference beats the same models keep 100% at every level.
