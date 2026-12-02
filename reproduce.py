@@ -156,8 +156,17 @@ def main(argv=None):
         emit("figS1_identification", P.fig_s1(Zs, fig), "S1 Fig data. Database identified from non-AF ECG (balanced accuracy, %)", P.fig_s1.__doc__)
     er = P.record_errors(cfg, preds)
     if len(er):
-        er.to_csv(os.path.join(tab, "fig5_record_errors.csv"), index=False); fr = P.fragility(er); P.fig_5(er, fr, fig)
-        emit("fig5_fragility", fr, "Fig 5B data. F1 difference ours − ArNetECG as recordings are removed", P.fragility.__doc__)
+        er.to_csv(os.path.join(tab, "fig5_record_errors.csv"), index=False); fr = P.fragility(er)
+        if len(P.COMP) > 2:                              # more networks: one column per network (Fig 6 stays on ArNetECG)
+            ers = {c: P.record_errors(cfg, preds, c) for c in P.COMP}; ers = {c: e for c, e in ers.items() if len(e)}
+            frs = {c: P.fragility(e) for c, e in ers.items()}
+            pd.concat([e.assign(network=c) for c, e in ers.items()]).to_csv(os.path.join(tab, "fig5_record_errors_all.csv"), index=False)
+            P.fig_5_multi(ers, frs, fig)
+            emit("fig5_fragility", pd.concat([f.assign(network=c) for c, f in frs.items()], ignore_index=True),
+                 "Fig 5B data. F1 difference ours − network as recordings are removed", P.fragility.__doc__)
+        else:
+            P.fig_5(er, fr, fig)
+            emit("fig5_fragility", fr, "Fig 5B data. F1 difference ours − ArNetECG as recordings are removed", P.fragility.__doc__)
         emit("fig6_recordings", P.fig_6(cfg, preds, P.pick_opposite(er), fig), "Fig 6. Recordings with opposite verdicts", P.pick_opposite.__doc__)
 
     if not a.skip_review:

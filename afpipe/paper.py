@@ -682,6 +682,39 @@ def fig_5(er, fr, out):
     _save(fig, out, "fig5_patient_disagreement")
 
 
+def fig_5_multi(ers, frs, out):
+    """Fig 5 with more than two networks: one column per network. Top row: share of windows wrong per recording, ours
+    against the network; bottom row: F1 difference ours − network as recordings are removed (fragility)."""
+    import matplotlib.pyplot as plt
+    style()
+    comps = list(ers); n = len(comps); sq = lambda v: np.sqrt(100 * np.asarray(v)); lim = sq(1.0); tk = [0, 5, 25, 100]
+    fig, ax = plt.subplots(2, n, figsize=(7.4, 4.3), gridspec_kw=dict(hspace=0.62, wspace=0.42, height_ratios=[1, 0.9]))
+    for j, comp in enumerate(comps):
+        lab = LABELS.get(comp, comp); a, b = ax[0, j], ax[1, j]; er = ers[comp]
+        for db, g in er.groupby("db", sort=False):
+            a.scatter(sq(g.err_comp), sq(g.err_ours), s=6, color=DB_COLORS.get(db, "0.5"), alpha=.75, lw=0, label=db)
+        a.plot([0, lim], [0, lim], color="0.5", lw=.8, ls="--"); a.set_xticks(np.sqrt(tk), tk); a.set_yticks(np.sqrt(tk), tk)
+        a.set_xlim(-.3, lim + .3); a.set_ylim(-.3, lim + .3); a.set_aspect("equal")
+        d = er.err_ours - er.err_comp
+        a.set_title(f"vs {lab}", loc="left", pad=14); a.set_xlabel(f"{lab}: wrong (%)")
+        a.text(0, 1.04, f"ours {(d <= -0.05).sum()} / {lab} {(d >= 0.05).sum()} better", transform=a.transAxes, fontsize=6, color="0.35")
+        if j == 0:
+            a.set_ylabel("Ours: wrong (%)")
+        fr = frs[comp]
+        for db, g in fr.groupby("db", sort=False):
+            b.plot(g.k, g["diff"], "o-", ms=2, lw=1, color=DB_COLORS.get(db, "0.5"))
+        b.axhline(0, color="0.5", lw=.8, ls="--"); b.set_xticks(range(0, int(fr.k.max()) + 1, 2)); b.set_xlabel("Recordings removed")
+        b.set_title(f"ours − {lab}", loc="left")
+        if j == 0:
+            b.set_ylabel("F1 difference (points)")
+    h, l = ax[0, 0].get_legend_handles_labels()
+    fig.legend(h, l, frameon=False, loc="lower center", ncol=len(l), bbox_to_anchor=(0.5, -0.02), handletextpad=0.1, columnspacing=1.0, markerscale=1.6)
+    fig.text(0.07, 0.93, "A", fontweight="bold", fontsize=10); fig.text(0.07, 0.47, "B", fontweight="bold", fontsize=10)
+    fig.text(0.11, 0.93, "The models fail on different patients (windows wrong per recording)", fontsize=8)
+    fig.text(0.11, 0.47, "Most database-level gaps rest on a few patients (recordings that most close the gap removed first)", fontsize=8)
+    _save(fig, out, "fig5_patient_disagreement")
+
+
 # ----------------------------------------------------------------------------------------------- Fig 6 (opposite verdicts)
 def pick_opposite(er, min_windows=300):
     """Two recordings in each direction: the largest difference in error share, from two different databases."""
