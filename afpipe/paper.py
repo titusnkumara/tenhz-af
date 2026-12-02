@@ -11,7 +11,19 @@ NAMES = {"mitdb": "MITDB", "afdb": "AFDB", "ltaf": "LTAFDB", "shdb": "SHDB-AF", 
          "lithuania": "Lithuania", "nsrdb": "NSRDB", "nstdb": "NSTDB", "cinc2017": "CinC 2017"}
 AF_DBS = ["afdb", "ltaf", "shdb", "sph", "sphdb", "iridia", "lithuania"]
 DEV_TIED = {"shdb"}                                   # assembled by the developers of ArNetECG / ArNet2
-COMP = ["ArNetECG", "ArNet2"]
+COMP = ["ArNetECG", "ArNet2"]                         # networks in the tables; set from cfg["competitors"] by set_competitors
+HOME_NETS = ["ArNetECG", "ArNet2"]                    # the two networks of the SHDB-AF developers (Table S9 is defined for them)
+DUPLICATED = {"ArNetECG", "ArNet2"}                   # networks fed lone windows as duplicated pairs (CinC 2017)
+LABELS = {"HongNet1D": "Net1D"}                       # display names in figures
+
+
+def set_competitors(names):
+    """Set the competitor networks used by every table and figure (default ArNetECG, ArNet2)."""
+    COMP[:] = list(names or ["ArNetECG", "ArNet2"])
+
+
+def comp_title():
+    return COMP[0] if len(COMP) == 1 else ", ".join(COMP[:-1]) + " and " + COMP[-1]
 
 
 def _f1(c):
@@ -29,7 +41,7 @@ def style():
                          "savefig.bbox": "tight", "figure.dpi": 100})
 
 
-COLORS = {"ours": "#1f4e9c", "ArNetECG": "#e08a1e", "ArNet2": "#5aa05a"}
+COLORS = {"ours": "#1f4e9c", "ArNetECG": "#e08a1e", "ArNet2": "#5aa05a", "ECGFounder": "#8e5aa8", "HongNet1D": "#a0a0a0"}
 
 
 def _save(fig, out, name):
@@ -156,7 +168,8 @@ def sampling_uncertainty(cfg, preds):
             b = _f1(X[m][idx].sum(1)); B[db][m] = b; lo, hi = np.nanpercentile(b, [2.5, 97.5])
             row[m] = float(np.mean([_f1(c.sum(0)) for c in C]) if m == "ours" else _f1(X[m].sum(0))); row[f"{m} 95% CI"] = f"[{lo:.2f}, {hi:.2f}]"; row[f"{m} CI width"] = float(hi - lo)
         rows.append(row)
-    pairs = [("ours", "ArNetECG"), ("ours", "ArNet2"), ("ArNetECG", "ArNet2")]
+    import itertools
+    pairs = [("ours", m) for m in COMP] + list(itertools.combinations(COMP, 2))
     for label, dbs in [("Mean, 7 AF databases", list(B)), ("Mean without SHDB-AF", [d for d in B if d != "shdb"])]:
         if not dbs:
             continue
@@ -469,19 +482,19 @@ def table_s9(cfg, preds):
     per = {}; n_boot = cfg["eval"]["n_boot"]
     for db in [d for d in AF_DBS if d in preds]:
         R = preds[db]; D = R["D"]; T = load_competitors(cfg, db)
-        if T is None or not all((T.model == m).any() for m in COMP):
+        if T is None or not all((T.model == m).any() for m in HOME_NETS):
             continue
         names = np.asarray(D["names"]); rid = D["rid"]; t0 = D["t0"]; t1 = D["t1"]; y = D["y"] == 1
         ours = R["PRED"].mean(0) > 0.5; call = {}; ok = np.ones(len(y), bool)
-        for m in COMP:
+        for m in HOME_NETS:
             sh = np.full(len(y), np.nan); cv = np.zeros(len(y)); Tm = T[T.model == m]
             for r, g in Tm.groupby("record"):
                 k = np.where(names[rid] == r)[0]
                 if len(k):
                     sh[k], cv[k] = _project(t0[k], t1[k], g.t_start.values.astype(float), g.t_end.values.astype(float), (g.pred.values == 1).astype(float))
             ok &= ~np.isnan(sh) & (cv >= 0.5); call[m] = sh > 0.5
-        agree = call[COMP[0]] == call[COMP[1]]
-        A = ok & (ours != y) & agree & (call[COMP[0]] == y); Dw = ok & (ours == y) & agree & (call[COMP[0]] != y)
+        agree = call[HOME_NETS[0]] == call[HOME_NETS[1]]
+        A = ok & (ours != y) & agree & (call[HOME_NETS[0]] == y); Dw = ok & (ours == y) & agree & (call[HOME_NETS[0]] != y)
         edge = np.zeros(len(y), bool)
         for i in range(len(names)):
             k = np.where(rid == i)[0]; k = k[np.argsort(t0[k])]; yy = y[k]; e = np.zeros(len(k), bool)
@@ -548,7 +561,7 @@ def table_cinc(cfg, preds):
         for mname in COMP:
             d = T[T.model == mname]; g = d.groupby("record")
             c = g.pred.max().reindex(names).fillna(0).values.astype(bool); p = g.proba.mean().reindex(names).fillna(0).values
-            add(f"{mname} (duplicated windows)", c, p, {"coverage (%)": 100 * float(pd.Index(names).isin(d.record).mean())})
+            add(f"{mname} (duplicated windows)" if mname in DUPLICATED else mname, c, p, {"coverage (%)": 100 * float(pd.Index(names).isin(d.record).mean())})
     return pd.DataFrame(rows)
 
 
@@ -578,16 +591,17 @@ def fig_4(T1, sub, out):
     t = T1[(T1.metric == "F1") & T1.database.isin([NAMES[d] for d in AF_DBS])].reset_index(drop=True)
     fig, (a, b) = plt.subplots(1, 2, figsize=(7.2, 3.0), gridspec_kw=dict(width_ratios=[1.15, 1], wspace=0.42))
     y = np.arange(len(t))[::-1]
-    for comp, off in [("ArNetECG", 0.15), ("ArNet2", -0.15)]:
+    offs = [0.15, -0.15] if len(COMP) == 2 else list(np.linspace(0.3, -0.3, len(COMP)))
+    for comp, off in zip(COMP, offs):
         if f"ours−{comp}" not in t:
             continue
         d = t[f"ours−{comp}"].values.astype(float); ci = np.array([_parse_ci(s) for s in t[f"ours−{comp} 95% CI"]])
-        a.errorbar(d, y + off, xerr=[d - ci[:, 0], ci[:, 1] - d], fmt="o", ms=4, color=COLORS[comp], lw=1, capsize=2, label=f"ours − {comp}")
+        a.errorbar(d, y + off, xerr=[d - ci[:, 0], ci[:, 1] - d], fmt="o", ms=4, color=COLORS[comp], lw=1, capsize=2, label=f"ours − {LABELS.get(comp, comp)}")
     a.axvline(0, color="0.5", lw=0.8, ls="--"); a.set_yticks(y, t.database); a.set_xlabel("F1 difference, ours − network (points)")
     a.set_title("Per-database differences go both ways", loc="left"); a.legend(frameon=False, loc="upper right"); a.margins(y=0.06)
     win = sub.groupby("k").winner.value_counts(normalize=True).unstack(fill_value=0) * 100; cnt = sub.groupby("k").size()
     bottom = np.zeros(len(win))
-    for m, lab in [("ours", "ours (10 Hz)"), ("ArNetECG", "ArNetECG"), ("ArNet2", "ArNet2")]:
+    for m, lab in [("ours", "ours (10 Hz)")] + [(c, LABELS.get(c, c)) for c in COMP]:
         v = win[m].values if m in win else np.zeros(len(win)); b.bar(win.index, v, bottom=bottom, color=COLORS[m], width=0.75, label=lab); bottom += v
     b.set_xticks(win.index, [f"{k}\n({cnt[k]})" for k in win.index]); b.set_xlabel("Test databases in the benchmark (number of subsets)")
     b.set_ylabel("Subsets won by mean F1 (%)"); b.set_ylim(0, 100); b.set_title("Which model wins depends on the databases chosen", loc="left")

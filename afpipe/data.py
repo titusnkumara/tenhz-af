@@ -12,7 +12,7 @@ from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction
 import numpy as np
 
-DEFAULTS = {
+DEFAULTS = {"competitors": ["ArNetECG", "ArNet2"], 
     "run_name": "run",
     "paths": {"raw": "data/raw", "store": "data/store", "cache": "data/cache", "results": "results"},
     "workers": 0, "download_threads": 8,

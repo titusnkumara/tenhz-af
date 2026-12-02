@@ -105,7 +105,8 @@ def main(argv=None):
     else:
         print("   outputs present for every database")
 
-    print("== 4/6 tables and figures", flush=True)
+    P.set_competitors(cfg.get("competitors"))
+    print(f"== 4/6 tables and figures (networks: {P.comp_title()})", flush=True)
     F = E.features(cfg, list(dict.fromkeys(cfg["train"] + tests + extra)))
     rep = ["# Reproduced results\n", f"Config: `{os.path.relpath(a.config, HERE)}`; detector {cfg['detector']}; trained on "
            f"{', '.join(cfg['train'])}; {len(seeds)} seeds. Generated {time.strftime('%Y-%m-%d %H:%M')}.\n"]
@@ -123,10 +124,10 @@ def main(argv=None):
     emit("table_S2_cross_database", P.table_s2(summ), "Table S2. Cross-database performance of our detector",
          "Mean ± SD over seeds; 95% CI resamples patients (recordings where no patient id exists); AUC of the raw probability.")
     T1 = P.table_1(cfg, preds)
-    emit("table_1_vs_arnet", T1, "Table 1. Ours vs ArNetECG and ArNet2 under identical labels",
+    emit("table_1_vs_arnet", T1, f"Table 1. Ours vs {P.comp_title()} under identical labels",
          "F1 (%) on each model's own windows; specificity for NSRDB and NSTDB. Differences: ours − competitor, 95% CI resampling records.")
     P.fig_2(T1, fig)
-    emit("table_S10_sampling_uncertainty", P.sampling_uncertainty(cfg, preds), "Table S10. Patient-sampling uncertainty of all three models",
+    emit("table_S10_sampling_uncertainty", P.sampling_uncertainty(cfg, preds), f"Table S10. Patient-sampling uncertainty of all {['one', 'two', 'three', 'four', 'five', 'six', 'seven'][len(P.COMP)]} models",
          P.sampling_uncertainty.__doc__)
     emit("table_3_error_decomposition", P.table_3(preds, cfg["senior"]), "Table 3. Error decomposition (F1 points)", P.table_3.__doc__.split("\n", 1)[1].strip())
     emit("table_S3_ablation", P.table_s3(cfg, preds), "Table S3. Ablation of the senior stage", P.table_s3.__doc__)
