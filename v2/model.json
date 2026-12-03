@@ -1,0 +1,137 @@
+{
+ "name": "sky-AB-ramp",
+ "created_utc": "2026-12-01T15:34:43+00:00",
+ "description": "One model, two modes. A: 10 Hz only (interval model + min-max timing evidence). B: A plus a P-wave check on 8 s of 20 Hz signal (160 numbers) once a minute, used only when the buffers are supplied.",
+ "status": "frozen before scoring. Weights fitted on MITDB only. The noise ramp is set from noisy MITDB only. The remaining hand-set constants (offset shift, link, timing and P-check constants) are unchanged from sky-AB and were chosen during development on AFDB, LTAFDB, SHDB-AF, SPH, SPHDB, IRIDIA-AF, Lithuania, NSRDB, NSTDB and CinC 2017",
+ "interval_model": {
+  "name": "sky-P",
+  "created_utc": "2026-12-01T10:25:29+00:00",
+  "training": "weights fitted on MITDB only (48 records, 8 shifted grids, 13279 windows, 1530 AF), one L2 logistic unit, C=0.03, balanced classes",
+  "tuning": "feature choice, offset shift (+1.25), link constants and tempering threshold (2 dB) chosen with error analysis on the external databases; not a held-out result",
+  "features": [
+   "p_nec_rel",
+   "sampen",
+   "p_ac2_x",
+   "fastp65",
+   "slowsmp"
+  ],
+  "feature_params": {
+   "prem": 0.85,
+   "comp": 1.15,
+   "minlen": 24
+  },
+  "lo": [
+   4.0,
+   -0.0,
+   -0.7394048171579422,
+   0.0,
+   0.0
+  ],
+  "hi": [
+   55.0,
+   3.0081547935525483,
+   0.9780823365882492,
+   0.27083333333333337,
+   0.8105101077632815
+  ],
+  "mu": [
+   23.415618645982377,
+   0.6854630948619332,
+   0.11224478507456692,
+   0.013310490247759625,
+   0.017746289684228107
+  ],
+  "sd": [
+   12.81248967259188,
+   0.5707203080528099,
+   0.30444527755295986,
+   0.0333588552258188,
+   0.05514835127792138
+  ],
+  "weights": [
+   1.5457261154256088,
+   2.2618490401175397,
+   -0.7129722025881997,
+   0.5726077176658926,
+   -1.1763713239984452
+  ],
+  "bias": -4.211144807514495,
+  "offset": -0.8373862119430933,
+  "link": {
+   "sp": 0.3,
+   "gp": 2.0,
+   "sn": 0.4,
+   "gn": 1.0
+  },
+  "senior": {
+   "kde_width": 0.05,
+   "peak_prom": 0.01,
+   "min_windows": 50,
+   "hmm": [
+    0.99,
+    0.95
+   ],
+   "hr": [
+    20,
+    300
+   ],
+   "noise_thresh": 2.0,
+   "adaptive": true,
+   "temper": null
+  }
+ },
+ "timing": {
+  "gap_ms": 80.0,
+  "span_ms": 240.0,
+  "bin_ms": 10.0,
+  "slot_bins": 3,
+  "n_points": 4,
+  "min_beats": 8,
+  "centre": 0.45,
+  "scale": 0.15,
+  "clip": [
+   -1.0,
+   1.0
+  ],
+  "weight": 1.0,
+  "record_percentile": 90.0,
+  "record_min": 0.45,
+  "amp_gap_ms": 60.0,
+  "amp_span_ms": 240.0,
+  "amp_percentile": 90.0,
+  "amp_max": 0.2
+ },
+ "pcheck": {
+  "rate_hz": 20.0,
+  "duration_s": 8.0,
+  "first_s": 30.0,
+  "every_s": 60.0,
+  "pad_s": 3.0,
+  "highpass_hz": 1.0,
+  "highpass_order": 2,
+  "seg_ms": [
+   -240.0,
+   -60.0
+  ],
+  "seg_step_ms": 10.0,
+  "tail_s": 0.1,
+  "min_beats": 3,
+  "rebuild": "cubic spline",
+  "centre": 0.6,
+  "clip": [
+   -0.4,
+   0.6
+  ],
+  "weight": 3.0,
+  "noise_gate_db": 16.0,
+  "max_distance_s": 90.0
+ },
+ "derived_from": "sky-AB frozen 2026-12-01 (sha256 of model file a7ec3d23e1f144a7...); only the noise handling differs",
+ "noise_ramp": {
+  "zero_db": 3.75,
+  "full_db": 12.0,
+  "applies_to": "recalibrated log-odds and the added evidence (timing; P check in mode B), before the HMM; replaces tempering below 2 dB and the 2 dB gate on the added evidence",
+  "zero_rule": "noisy MITDB (9 versions: clean; electrode motion and mixed NSTDB noise at 12, 6, 0, -6 dB): isotonic fit of the share of non-AF windows whose evidence points to AF against the noise estimate; zero_db is the first 0.05 dB step at which that share falls below one half",
+  "full_rule": "noisy MITDB: TiTen beat-detection F1 starts to fall at a true SNR of 12 dB (99.6 clean, 97.2 at 12 dB electrode motion; the estimate reads 12.4 there)"
+ }
+}
