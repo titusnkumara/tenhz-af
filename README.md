@@ -6,6 +6,20 @@ regressions, with a 10-parameter noise estimate that lets the smoothing stage pa
 600 parameters in total. It was trained once, on 24 h of one database (MITDB), and a model trains
 in about 15 s on a laptop.
 
+> **To detect AF, use v2** ([`v2/`](v2/), [model card](v2/MODEL_CARD.md)). It is a later, smaller version of the same
+> method: one logistic unit on five RR-interval features (95 stored numbers in all), plus pre-QRS timing evidence and a
+> noise ramp, trained on MITDB only. On two databases no model had seen, it scores F1 98.16% (VitalDB) and 98.88%
+> (MIMIC-III AF), at least as high as each of four released deep networks. Its development-database scores (mean 95.10%
+> over the seven below) are optimistic, because some of its constants were chosen on them.
+>
+> ```python
+> from v2 import detect
+> out = detect(ecg_mv, fs)      # out["af"] per 64-beat window, out["t_start"], out["t_end"], out["af_burden"]
+> ```
+>
+> The rest of this README describes the model of the paper (v1, below), which stays unchanged so the paper can be
+> reproduced.
+
 ## How well it works
 
 Without retraining, on seven external AF databases (435 recordings, 18,191 h, 1.20 million windows):
