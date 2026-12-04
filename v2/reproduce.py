@@ -13,8 +13,8 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 from afpipe import data, run, sig
 
-EXPECTED = dict(afdb=97.54, ltaf=98.13, shdb=88.92, sph=99.79, sphdb=92.72, iridia=97.16, lithuania=91.47,
-                cinc2017=82.09, nsrdb=99.81, nstdb=100.00)                    # frozen model, 2 Dec 2026 (Sp for nsrdb, nstdb)
+EXPECTED = dict(afdb=97.70, ltaf=98.16, shdb=88.78, sph=99.79, sphdb=92.42, iridia=97.01, lithuania=92.30,
+                cinc2017=82.14, nsrdb=100.00, nstdb=100.00)                   # v2.1, 4 Dec 2026 (Sp for nsrdb, nstdb)
 SP_ONLY = ("nsrdb", "nstdb")
 _G = {}
 
@@ -71,7 +71,7 @@ def main(argv=None):
         print(f"{db:10s} {'Sp' if sp else 'F1':6s} {v:7.2f} [{np.percentile(bs, 2.5):6.2f}, {np.percentile(bs, 97.5):6.2f}] {EXPECTED[db]:7.2f}  {'yes' if m else 'NO'}")
     af = [db for db in a.dbs if db not in SP_ONLY and db != "cinc2017"]
     if len(af) == 7:
-        print(f"\nmean F1 over the 7 AF databases: {np.mean([_metric(np.array(list(out[d].values())).sum(0), False) for d in af]):.2f} (frozen 95.10)")
+        print(f"\nmean F1 over the 7 AF databases: {np.mean([_metric(np.array(list(out[d].values())).sum(0), False) for d in af]):.2f} (v2.1: 95.16)")
     return 0 if ok else 1
 
 

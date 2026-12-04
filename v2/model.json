@@ -99,7 +99,21 @@
   "amp_gap_ms": 60.0,
   "amp_span_ms": 240.0,
   "amp_percentile": 90.0,
-  "amp_max": 0.2
+  "amp_max": 0.2,
+  "lr": {
+   "b0": -0.386706968983054,
+   "b_c": -1.26791892022876,
+   "b_amp": -0.5938601280760206,
+   "mu": [
+    0.32986836811845044,
+    0.397141770225892
+   ],
+   "sd": [
+    0.1252625386015958,
+    0.37450852878331686
+   ],
+   "note": "timing evidence fitted on the noisy MITDB copies of tools/train_guard.py (46 recordings x 8), MITDB AF labels; no cap, no gates"
+  }
  },
  "pcheck": {
   "rate_hz": 20.0,

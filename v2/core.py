@@ -1,7 +1,8 @@
-"""tenhz-af v2: model code (frozen 1 Dec 2026; model.json sha256 a7448993...).
+"""tenhz-af v2.1: model code (frozen 4 Dec 2026; model.json sha256 f5de2e91...).
 
 Per 64-beat window: one logistic unit on five RR-interval features (weights fitted on MITDB), plus timing evidence from the
-10 Hz min-max stream (how consistently the most negative stored point before each QRS falls at the same time). Then the
+10 Hz min-max stream (how consistently the most negative stored point before each QRS falls at the same time, and how
+large the pre-QRS activity is), a logistic fitted on noisy copies of MITDB (v2/fit_timing.py). Then the
 per-recording stage shared with the paper model (afpipe.model): density-valley recalibration, the noise ramp (all AF
 evidence scaled by the 10 Hz noise estimate), a 2-state Viterbi pass, and the heart-rate and noise overrides.
 
@@ -131,12 +132,12 @@ def timing_features(beats, si, sv, fs, nw):
 
 
 def timing_evidence(c, amp):
-    """Log-odds added per window of one recording. Evidence towards AF is allowed only if the recording shows consistent timing
-    somewhere (its record_percentile of c reaches record_min) and the pre-QRS points are small against the QRS."""
-    g = np.where(np.isfinite(c), np.clip((TM["centre"] - c) / TM["scale"], TM["clip"][0], TM["clip"][1]), 0.0); cc = c[np.isfinite(c)]
-    if len(cc) == 0 or np.percentile(cc, TM["record_percentile"]) < TM["record_min"]:
-        g = np.minimum(g, 0.0)
-    return TM["weight"] * np.where((amp > TM["amp_max"]) & (g > 0), 0.0, g)
+    """Log-odds added per window: a logistic of AF on (c, amp), fitted on noisy copies of MITDB with the AF prior removed
+    (model.json timing.lr; v2/fit_timing.py). Windows without a timing opinion (c NaN) get 0. Replaces v2.0's hand-set
+    mapping (centre, scale, cap, record gate, amplitude cut-off), whose constants stay in model.json unused."""
+    L = TM["lr"]; ok = np.isfinite(c)
+    e = L["b0"] + L["b_c"] * (np.nan_to_num(c) - L["mu"][0]) / L["sd"][0] + L["b_amp"] * (np.asarray(amp) - L["mu"][1]) / L["sd"][1]
+    return np.where(ok, e, 0.0)
 
 
 # ------------------------------------------------------------------------------------------------ stage and record-level entry
