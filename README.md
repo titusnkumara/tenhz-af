@@ -6,11 +6,15 @@ regressions, with a 10-parameter noise estimate that lets the smoothing stage pa
 600 parameters in total. It was trained once, on 24 h of one database (MITDB), and a model trains
 in about 15 s on a laptop.
 
-> **To detect AF, use v2** ([`v2/`](v2/), [model card](v2/MODEL_CARD.md)). It is a later, smaller version of the same
-> method: one logistic unit on five RR-interval features (95 stored numbers in all), plus pre-QRS timing evidence and a
-> noise ramp, trained on MITDB only. On two databases no model had seen, it scores F1 98.16% (VitalDB) and 98.88%
-> (MIMIC-III AF), at least as high as each of four released deep networks. Its development-database scores (mean 95.10%
-> over the seven below) are optimistic, because some of its constants were chosen on them.
+> **To detect AF, use v2.1** ([`v2/`](v2/), [model card](v2/MODEL_CARD.md)). It is a later, smaller version of the same
+> method: one logistic unit on five RR-interval features, plus pre-QRS timing evidence and a noise ramp; 94 stored
+> numbers in all. **Every weight is fitted on MITDB alone (24 h)**, the noise-related ones on MITDB with added noise
+> recordings. Five constants that set the operating point came from experience with the external databases; chosen
+> again with each database left out, they cost 0.4 F1 points on average. On two databases no model had seen, v2.1
+> scores F1 98.13% (VitalDB) and 98.85% (MIMIC-III AF), matching or exceeding each of four released deep networks
+> trained on up to 51,386 h.
+>
+> ![v2.1 against v1 and four released networks](docs/figures/v2_comparison.png)
 >
 > ```python
 > from v2 import detect
