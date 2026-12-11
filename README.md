@@ -1,18 +1,12 @@
 # tenhz-af: atrial fibrillation detection from a 10 Hz min-max ECG
 
-A minimal atrial fibrillation (AF) detector. It reads one ECG lead as its minimum and maximum every 200 ms (an
-effective 10 Hz), describes each 64-beat window with 20 hand-made features, and decides with about 87 sparse logistic
-regressions, with a 10-parameter noise estimate that lets the smoothing stage pass over unreadable stretches: roughly
-600 parameters in total. It was trained once, on 24 h of one database (MITDB), and a model trains
+A minimal atrial fibrillation (AF) detector: one ECG lead read as its minimum and maximum every 200 ms (10 Hz),
+20 hand-made features per 64-beat window and about 600 parameters in all. It was trained once, on 24 h of MITDB,
 in about 15 s on a laptop.
 
-> **To detect AF, use v2.1** ([`v2/`](v2/), [model card](v2/MODEL_CARD.md)). It is a later, smaller version of the same
-> method: one logistic unit on five RR-interval features, plus pre-QRS timing evidence and a noise ramp; 94 stored
-> numbers in all. **Every weight is fitted on MITDB alone (24 h)**, the noise-related ones on MITDB with added noise
-> recordings. Five constants that set the operating point came from experience with the external databases; chosen
-> again with each database left out, they cost 0.4 F1 points on average. On two databases no model had seen, v2.1
-> scores F1 98.13% (VitalDB) and 98.85% (MIMIC-III AF), matching or exceeding each of four released deep networks
-> trained on up to 51,386 h.
+> **To detect AF, use v2.1** ([`v2/`](v2/), [model card](v2/MODEL_CARD.md)): the same method with 94 stored numbers,
+> every weight fitted on MITDB alone. On two databases no model had seen it scores F1 98.13% (VitalDB) and 98.85%
+> (MIMIC-III AF), matching or exceeding four released deep networks.
 >
 > ![v2.1 against v1 and four released networks](docs/figures/v2_comparison.png)
 >
@@ -21,86 +15,40 @@ in about 15 s on a laptop.
 > out = detect(ecg_mv, fs)      # out["af"] per 64-beat window, out["t_start"], out["t_end"], out["af_burden"]
 > ```
 >
-> The rest of this README describes the model of the paper (v1, below), which stays unchanged so the paper can be
-> reproduced.
+> The rest of this README is the model of the paper (v1), kept unchanged so the paper can be reproduced.
 
 ## How well it works
 
-Without retraining, on seven external AF databases (435 recordings, 18,191 h, 1.20 million windows):
+Seven external AF databases (435 recordings, 18,191 h), no retraining. Mean F1 94.02%, the highest of the five models.
 
-* F1 above 95% on four of the seven: SPH 99.81, LTAFDB 97.19, AFDB 97.01, IRIDIA-AF 95.48.
-* Mean F1 94.02% over the seven databases and 93.86% pooled over all windows, the highest of the five models tested
-  on both. Noise tempering was added after a first evaluation on these databases; without it the model scores 92.95%
-  and 93.49% (row below; see [Noise tempering](#notes-on-the-protocol)).
-* Specificity 99.25% on 18 day-long sinus-rhythm recordings (NSRDB).
-
-| F1 (%) | AFDB | LTAFDB | SHDB-AF† | SPH | SPHDB | IRIDIA-AF | Lithuania | mean of 7 | pooled |
+| F1 (%) | AFDB | LTAFDB | SHDB-AF | SPH | SPHDB | IRIDIA-AF | Lithuania | mean of 7 | pooled |
 |---|---|---|---|---|---|---|---|---|---|
 | **this detector** (10 Hz, ~600 parameters, 24 h training) | 97.01 | 97.19 | 86.84 | 99.81 | 91.42 | 95.48 | 90.39 | 94.02 | 93.86 |
 | this detector without noise tempering | 97.05 | 96.97 | 86.85 | 94.12 | 91.22 | 95.42 | 88.99 | 92.95 | 93.49 |
-| [ArNetECG](https://doi.org/10.1109/JBHI.2024.3404877) (deep network, raw ECG, 200 Hz) | 91.85 | 96.00 | 93.09 | 99.33 | 96.18 | 87.42 | 88.32 | 93.17 | 90.95 |
-| [ArNet2](https://doi.org/10.1038/s41746-023-00791-1) (deep network, RR intervals) | 97.03 | 97.44 | 92.96 | 94.80 | 93.77 | 96.02 | 52.87 | 89.27 | 86.38 |
-| [ECGFounder](https://doi.org/10.1056/AIoa2401033) (foundation model, single lead, 500 Hz) | 95.23 | 95.09 | 81.85 | 94.22 | 97.96 | 89.52 | 63.41 | 88.18 | 84.37 |
-| [Net1D](https://github.com/hsd1503/resnet1d) (Hong et al., trained on CinC 2017, 300 Hz) | 86.36 | 94.38 | 87.79 | 93.21 | 85.07 | 92.20 | 82.68 | 88.81 | 90.02 |
-
-Every labelled window is scored under identical labels; ours is the mean of 10 seeds.
-† SHDB-AF was assembled by the developers of ArNetECG and ArNet2.
-
-Every network is run with the weights and decision rule released by its developers, unchanged. ArNetECG and ArNet2 come
-from [AFtoolkit](https://github.com/aim-lab/AFtoolkit); ECGFounder and Net1D run with
-[tools/pytorch_competitors](tools/pytorch_competitors/README.md):
-
-* ArNetECG, published as RawECGNet: Ben-Moshe N, Tsutsui K, Biton Brimer S, Zvuloni E, Sörnmo L, Behar JA. RawECGNet: deep
-  learning generalization for atrial fibrillation detection from the raw ECG. *IEEE J Biomed Health Inform.*
-  2024;28(9):5180–5188. [doi:10.1109/JBHI.2024.3404877](https://doi.org/10.1109/JBHI.2024.3404877)
-* ArNet2: Biton S, et al. Generalizable and robust deep learning algorithm for atrial fibrillation diagnosis across
-  geography, ages and sexes. *npj Digit Med.* 2023;6:44.
-  [doi:10.1038/s41746-023-00791-1](https://doi.org/10.1038/s41746-023-00791-1)
-* ECGFounder: Li J, Aguirre AD, Junior VM, Jin J, Liu C, Zhong L, et al. An electrocardiogram foundation model built on
-  over 10 million recordings. *NEJM AI.* 2025;2(7). [doi:10.1056/AIoa2401033](https://doi.org/10.1056/AIoa2401033)
-* Net1D: Hong S. resnet1d, with a Net1D trained on the PhysioNet/CinC Challenge 2017 data [software].
-  https://github.com/hsd1503/resnet1d (CinC 2017 is its training data, so its CinC score is not an external test)
-
-**Head to head**, one network at a time (patient-bootstrap 95% CI of the F1 difference excludes zero):
-
-| | vs ArNetECG | vs ArNet2 |
-|---|---|---|
-| this detector significantly better | AFDB (+5.16), SPH (+0.48), IRIDIA-AF (+8.06) | SPH (+5.01), Lithuania (+37.50) |
-| no significant difference | LTAFDB, Lithuania | AFDB, LTAFDB, SPHDB, IRIDIA-AF |
-| this detector significantly worse | SHDB-AF (−6.25), SPHDB (−4.74) | SHDB-AF (−6.12) |
-
-Against ECGFounder and Net1D this detector is never significantly worse: better than ECGFounder on LTAFDB, SPH, IRIDIA-AF
-and Lithuania, better than Net1D on AFDB, LTAFDB, SPH, IRIDIA-AF and Lithuania, and indistinguishable elsewhere.
-
-Confidence intervals and specificity on NSRDB and NSTDB are in
-[docs/tables/table_1_vs_arnet.csv](docs/tables/table_1_vs_arnet.csv).
+| [ArNetECG](https://doi.org/10.1109/JBHI.2024.3404877) (raw ECG, 200 Hz) | 91.85 | 96.00 | 93.09 | 99.33 | 96.18 | 87.42 | 88.32 | 93.17 | 90.95 |
+| [ArNet2](https://doi.org/10.1038/s41746-023-00791-1) (RR intervals) | 97.03 | 97.44 | 92.96 | 94.80 | 93.77 | 96.02 | 52.87 | 89.27 | 86.38 |
+| [ECGFounder](https://doi.org/10.1056/AIoa2401033) (foundation model, 500 Hz) | 95.23 | 95.09 | 81.85 | 94.22 | 97.96 | 89.52 | 63.41 | 88.18 | 84.37 |
+| [Net1D](https://github.com/hsd1503/resnet1d) (trained on CinC 2017, 300 Hz) | 86.36 | 94.38 | 87.79 | 93.21 | 85.07 | 92.20 | 82.68 | 88.81 | 90.02 |
 
 ![Cross-database F1](docs/figures/fig2_cross_database_f1.png)
 
 ## What the comparison shows
 
-**The winner depends on the databases you test on.** Across all 127 subsets of the seven databases, this detector ranks
-first in 47%, ArNet2 in 27%, ArNetECG in 23%, ECGFounder in 3% and Net1D in none. With three or fewer databases, as most
-papers use, any of the three leading models can show a 3–5-point lead. Switching off noise tempering alone hands the seven-database mean back to ArNetECG (93.17% vs 92.95%).
+**The winner depends on the databases you test on.** Over all 127 subsets of the seven databases, each of the three
+leading models comes first in some.
 
 ![Benchmark dependence](docs/figures/fig4_benchmark_dependence.png)
 
-**Database-level gaps rest on a few patients, in both directions.** This detector and ArNetECG fail on different
-recordings. Removing six of 23 AFDB recordings all but erases ArNetECG's deficit there (0.05 points); removing four of 20 SPHDB
-recordings erases ours. After six removals, the SHDB-AF gap shrinks from −6.2 to −1.3 points, while on IRIDIA-AF this detector
-still leads by 5.8.
+**Database-level gaps rest on a few patients.** Removing a handful of recordings erases most gaps, in both directions.
 
 ![Patient-level disagreement](docs/figures/fig5_patient_disagreement.png)
 
-**A reviewer's few strips move the ceiling.** The remaining error is mostly whole recordings at the wrong operating
-point. If a reviewer confirms 5 random strips per recording, mean F1 over the seven databases rises from 94.02% to
-95.67% (96.71% with 20 strips). On the Lithuanian cohort, reviewing the recordings flagged as AF raises F1 from 90.39%
-to 95.75% and cuts AF-burden error from 2.80 to 0.96 percentage points.
+**A reviewer's few strips move the ceiling.** Confirming 5 random strips per recording raises mean F1 from 94.02% to 95.67%.
 
 ![Simulated human review](docs/figures/fig7_human_review.png)
 
-All numbers and figures above are regenerated by `python reproduce.py` (section 3). Paper: *Chasing an illusion:
-cross-database performance does not show that deep learning detects atrial fibrillation better* (in preparation).
+Paper: *Chasing an illusion: cross-database performance does not show that deep learning detects atrial fibrillation
+better* (in preparation). Caveats, head-to-head tests and references: [Details](#details).
 
 The workflow is **clone → install → download → reproduce**, and then **build your own model**.
 
@@ -136,14 +84,9 @@ python -m pip install "tensorflow[and-cuda]==2.16.2" "numpy==1.26.4"
 python -c "import tensorflow as tf; print(tf.config.list_physical_devices('GPU'))"   # must list GPU:0
 
 python reproduce.py --check                                         # preflight only
-python download.py && python reproduce.py --package                 # results/paper_results.zip to copy back
+python download.py                                                  # SPH/SPHDB: see section 2 if 403
+python reproduce.py --package                                       # results/paper_results.zip to copy back
 ```
-
-Notes. `workers: 0` uses all cores but one; reproduce.py sets one BLAS/OpenMP/numba thread per worker and four TensorFlow
-intra-op threads, so set `workers` lower if the machine is shared. Moving a venv to another folder breaks its `bin/` scripts
-(`pip` points to the old path): recreate it or use `python -m pip`. Without a GPU the competitor step takes 1-2 h. There
-is often no `zip` binary on servers; `--package` uses Python's zipfile. Copy results back with
-`scp user@host:tenhz-af/results/paper_results.zip .`. Disk: about 60 GB of raw data plus 55 GB of converted store.
 
 ## 2. Download the databases
 
@@ -153,10 +96,11 @@ python download.py               # everything: ~56 GB of archives (Lithuania ECG
 python download.py --db mitdb afdb ltaf   # or a subset
 ```
 
-Six downloads run concurrently (`--jobs`), large files use four byte-range connections each (`--conns`), interrupted
-downloads resume, and every file is checked against its size and published checksum before extraction into
-`data/raw/<db>/`. Archives are deleted after extraction (`--keep-archives` to keep them). Rerun the same command after
-any failure; finished databases are skipped. Disk: about 60 GB for `data/raw` plus about 55 GB for the converted store.
+Rerun the same command after any failure; downloads resume and every file is checked against its published checksum.
+
+**SPH or SPHDB fails with HTTP 403?** Mendeley blocks some servers. Download the zip in a browser
+([SPH](https://data.mendeley.com/datasets/65wxym9w9w/1), [SPHDB](https://data.mendeley.com/datasets/z5sh7pwypd/2)),
+copy it over, and run `python download.py --db sph --import SPH_DATA.zip` (same for `sphdb`). Files are checked as for a download.
 
 | key | database | source |
 |---|---|---|
@@ -173,38 +117,15 @@ Each database has its own licence and citation; see its landing page.
 ## 3. Reproduce the paper
 
 ```bash
-python reproduce.py
+python reproduce.py                                                        # our model, ArNetECG, ArNet2
+python tools/pytorch_competitors/run_all.py                                # ECGFounder, Net1D (GPU advisable)
+python reproduce.py --config configs/paper_4nets.yaml --skip-competitors   # all tables and figures
+python tools/compare_tables.py docs/tables results/paper/tables           # check against the published tables
 ```
 
-This ingests the raw files into a unified binary store (`data/store`), detects QRS complexes and computes features
-(cached in `data/cache`), trains the 10 seeds of the paper model (`results/paper/seedNN/model.pkl`), runs ArNetECG and
-ArNet2 (`results/competitors/`), and writes every table and figure to `results/paper/tables`, `results/paper/figures` and
-`results/paper/report.md`. Finished steps are reused, so an interrupted run continues where it stopped.
-
-| output | content |
-|---|---|
-| table_S1_databases | records, patients, hours, stored rate, labelled and AF windows |
-| table_S2_cross_database | our Se, Sp, PPV, F1 (mean ± SD of 10 seeds), patient-level 95% CI, AUC |
-| table_1_vs_arnet, fig2 | ours vs each competitor network (config key `competitors`) per database under the same labels, patient-bootstrap differences, equal-weight, developer-independent and pooled means |
-| table_S10_sampling_uncertainty | patient-bootstrap F1 and 95% CI of every model per database and for the means; paired differences of means; share of resamples with the highest mean |
-| table_3_error_decomposition | threshold, record and ranking loss; share recovered by recalibration |
-| table_S3_ablation | senior-stage components removed one at a time, including noise tempering |
-| figS4_ensemble_size | F1 against the number of juniors |
-| figS3_nstdb | specificity by signal-to-noise ratio |
-| figS5_error_concentration, figS6_feature_contributions | where errors sit; what drives the logit |
-| table_S4_burden_error | per-recording AF-burden error, Wilcoxon tests, wins/ties/losses |
-| table_2_lithuania_30s | Lithuanian cohort, all models on one 30 s epoch grid |
-| table_cinc2017 | CinC strips holding at least one 64-beat window, ours vs the networks |
-| table_S6_benchmark_subsets, fig4 | every subset of the AF databases: which model wins by equal-weight mean F1 |
-| fig5_record_errors, fig5_fragility, fig5 | per-recording errors of ours vs ArNetECG; database gaps as recordings are removed |
-| fig6_recordings, fig6 | recordings where the two models reach opposite verdicts |
-| table_S9_home_ground | home-ground index A/(A+D): when both AIM Lab networks dispute our call, how often the reference sides with them |
-| table_4_review, table_S7_review_flagged, fig7 | simulated human review: strips confirmed per recording, triage, flagged positives |
-| table_5_training_data | leave-one-database-out retraining on 6/24/96 h pools from the other databases |
-
-Rough timings on a 10-core laptop: conversion 6 min, detection and features 4 min, 10 seeds 4 min, tables and the simulated review
-5.5 min together, training-data experiment 36 min on 8 workers (`--skip-datasize` to omit); the competitor step takes 1–2 h (ArNetECG on 6,700 h of IRIDIA-AF dominates). Options: `--skip-competitors`,
-`--competitor-python /path/to/python` (a second venv with TensorFlow), `--allow-missing` (skip databases not downloaded).
+Small differences (a few hundredths in some cells) are expected between GPU and CPU runs; conclusions do not change.
+An interrupted run continues where it stopped. Outputs go to `results/paper/` ([list](#outputs)); details of the second
+step: `tools/pytorch_competitors/README.md`.
 
 ## 4. Build your own model
 
@@ -244,7 +165,105 @@ input: native}}`, where the function takes `(ecg_float64, fs)` and returns sampl
 | `senior` | KDE bandwidth and prominence, HMM stay probabilities, heart-rate bounds, noise override, noise tempering (`temper: {below_db: 3, alpha: 0}`; `null` turns it off) |
 | `eval` | bootstrap: `n_boot` resamples of patients (recordings where no patient id exists) with `seed`, drawn once per database and shared by every model and table (2000, 7) |
 
-## Notes on the protocol
+## Details
+
+### Results
+
+* Noise tempering was added after a first evaluation on the test databases, so it is not pre-specified; every result is
+  also reported without it (second row of the table). Switching it off hands the seven-database mean back to ArNetECG
+  (93.17% vs 92.95%).
+* Specificity 99.25% on 18 day-long sinus-rhythm recordings (NSRDB). Every labelled window is scored under identical
+  labels; ours is the mean of 10 seeds. SHDB-AF was assembled by the developers of ArNetECG and ArNet2.
+* Subsets: this detector ranks first in 47%, ArNet2 in 27%, ArNetECG in 23%, ECGFounder in 3%, Net1D in none. With three
+  or fewer databases any of the three leading models can show a 3–5-point lead.
+* Patients: removing six of 23 AFDB recordings all but erases ArNetECG's deficit there (0.05 points); removing four of 20
+  SPHDB recordings erases ours. After six removals the SHDB-AF gap shrinks from −6.2 to −1.3 points, while on IRIDIA-AF
+  this detector still leads by 5.8.
+* Review: 96.71% with 20 strips. On the Lithuanian cohort, reviewing the recordings flagged as AF raises F1 from 90.39% to
+  95.75% and cuts AF-burden error from 2.80 to 0.96 percentage points.
+
+**Head to head** (patient-bootstrap 95% CI of the F1 difference excludes zero):
+
+| | vs ArNetECG | vs ArNet2 |
+|---|---|---|
+| this detector significantly better | AFDB (+5.16), SPH (+0.48), IRIDIA-AF (+8.06) | SPH (+5.01), Lithuania (+37.50) |
+| no significant difference | LTAFDB, Lithuania | AFDB, LTAFDB, SPHDB, IRIDIA-AF |
+| this detector significantly worse | SHDB-AF (−6.25), SPHDB (−4.74) | SHDB-AF (−6.12) |
+
+Against ECGFounder and Net1D this detector is never significantly worse: better than ECGFounder on LTAFDB, SPH, IRIDIA-AF
+and Lithuania, better than Net1D on AFDB, LTAFDB, SPH, IRIDIA-AF and Lithuania, and indistinguishable elsewhere.
+Confidence intervals and specificity on NSRDB and NSTDB: [docs/tables/table_1_vs_arnet.csv](docs/tables/table_1_vs_arnet.csv).
+
+### Networks compared
+
+Each runs with the weights and decision rule released by its developers, unchanged. ArNetECG and ArNet2 come from
+[AFtoolkit](https://github.com/aim-lab/AFtoolkit); ECGFounder and Net1D run with
+[tools/pytorch_competitors](tools/pytorch_competitors/README.md).
+
+* ArNetECG, published as RawECGNet: Ben-Moshe N, Tsutsui K, Biton Brimer S, Zvuloni E, Sörnmo L, Behar JA. RawECGNet: deep
+  learning generalization for atrial fibrillation detection from the raw ECG. *IEEE J Biomed Health Inform.*
+  2024;28(9):5180–5188. [doi:10.1109/JBHI.2024.3404877](https://doi.org/10.1109/JBHI.2024.3404877)
+* ArNet2: Biton S, et al. Generalizable and robust deep learning algorithm for atrial fibrillation diagnosis across
+  geography, ages and sexes. *npj Digit Med.* 2023;6:44.
+  [doi:10.1038/s41746-023-00791-1](https://doi.org/10.1038/s41746-023-00791-1)
+* ECGFounder: Li J, Aguirre AD, Junior VM, Jin J, Liu C, Zhong L, et al. An electrocardiogram foundation model built on
+  over 10 million recordings. *NEJM AI.* 2025;2(7). [doi:10.1056/AIoa2401033](https://doi.org/10.1056/AIoa2401033)
+* Net1D: Hong S. resnet1d, with a Net1D trained on the PhysioNet/CinC Challenge 2017 data [software].
+  https://github.com/hsd1503/resnet1d (CinC 2017 is its training data, so its CinC score is not an external test)
+
+### v2.1
+
+v2.1 is one logistic unit on five RR-interval features, plus pre-QRS timing evidence and a noise ramp. Its weights are
+fitted on MITDB (24 h), the noise-related ones on MITDB with added noise recordings. Five constants that set the
+operating point came from experience with the external databases; chosen again with each database left out, they cost
+0.4 F1 points on average. The four networks were trained on up to 51,386 h. See the [model card](v2/MODEL_CARD.md).
+
+### Running
+
+`workers: 0` uses all cores but one; reproduce.py sets one BLAS/OpenMP/numba thread per worker and four TensorFlow
+intra-op threads, so set `workers` lower if the machine is shared. Moving a venv to another folder breaks its `bin/` scripts
+(`pip` points to the old path): recreate it or use `python -m pip`. Without a GPU the competitor step takes 1-2 h. There
+is often no `zip` binary on servers; `--package` uses Python's zipfile. Copy results back with
+`scp user@host:tenhz-af/results/paper_results.zip .`. Disk: about 60 GB of raw data plus 55 GB of converted store.
+
+Six downloads run concurrently (`--jobs`), large files use four byte-range connections each (`--conns`), interrupted
+downloads resume, and every file is checked against its size and published checksum before extraction into
+`data/raw/<db>/`. Archives are deleted after extraction (`--keep-archives` to keep them). Rerun the same command after
+any failure; finished databases are skipped. Disk: about 60 GB for `data/raw` plus about 55 GB for the converted store.
+
+`reproduce.py` ingests the raw files into a unified binary store (`data/store`), detects QRS complexes and computes features
+(cached in `data/cache`), trains the 10 seeds of the paper model (`results/paper/seedNN/model.pkl`), runs ArNetECG and
+ArNet2 (`results/competitors/`), and writes every table and figure to `results/paper/tables`, `results/paper/figures` and
+`results/paper/report.md`. Finished steps are reused, so an interrupted run continues where it stopped.
+
+Rough timings on a 10-core laptop: conversion 6 min, detection and features 4 min, 10 seeds 4 min, tables and the simulated review
+5.5 min together, training-data experiment 36 min on 8 workers (`--skip-datasize` to omit); the competitor step takes 1–2 h (ArNetECG on 6,700 h of IRIDIA-AF dominates). Options: `--skip-competitors`,
+`--competitor-python /path/to/python` (a second venv with TensorFlow), `--allow-missing` (skip databases not downloaded).
+
+### Outputs
+
+| output | content |
+|---|---|
+| table_S1_databases | records, patients, hours, stored rate, labelled and AF windows |
+| table_S2_cross_database | our Se, Sp, PPV, F1 (mean ± SD of 10 seeds), patient-level 95% CI, AUC |
+| table_1_vs_arnet, fig2 | ours vs each competitor network (config key `competitors`) per database under the same labels, patient-bootstrap differences, equal-weight, developer-independent and pooled means |
+| table_S10_sampling_uncertainty | patient-bootstrap F1 and 95% CI of every model per database and for the means; paired differences of means; share of resamples with the highest mean |
+| table_3_error_decomposition | threshold, record and ranking loss; share recovered by recalibration |
+| table_S3_ablation | senior-stage components removed one at a time, including noise tempering |
+| figS4_ensemble_size | F1 against the number of juniors |
+| figS3_nstdb | specificity by signal-to-noise ratio |
+| figS5_error_concentration, figS6_feature_contributions | where errors sit; what drives the logit |
+| table_S4_burden_error | per-recording AF-burden error, Wilcoxon tests, wins/ties/losses |
+| table_2_lithuania_30s | Lithuanian cohort, all models on one 30 s epoch grid |
+| table_cinc2017 | CinC strips holding at least one 64-beat window, ours vs the networks |
+| table_S6_benchmark_subsets, fig4 | every subset of the AF databases: which model wins by equal-weight mean F1 |
+| fig5_record_errors, fig5_fragility, fig5 | per-recording errors of ours vs ArNetECG; database gaps as recordings are removed |
+| fig6_recordings, fig6 | recordings where the two models reach opposite verdicts |
+| table_S9_home_ground | home-ground index A/(A+D): when both AIM Lab networks dispute our call, how often the reference sides with them |
+| table_4_review, table_S7_review_flagged, fig7 | simulated human review: strips confirmed per recording, triage, flagged positives |
+| table_5_training_data | leave-one-database-out retraining on 6/24/96 h pools from the other databases |
+
+### Protocol
 
 * Labels: a 64-beat window is AF if more than half of its reference beats are AF or AFL; for databases annotated by episodes
   (IRIDIA-AF, CinC) if more than half of its detected beats lie in an AF episode. Windows without reference beats are
@@ -252,7 +271,8 @@ input: native}}`, where the function takes `(ecg_float64, fs)` and returns sampl
 * SPH: `afdata4` is a sample-for-sample copy of `afdata` and is excluded.
 * CinC 2017: a recording is AF if its label is `A`; the `Other` and noisy classes count as non-AF.
 * The paper's tables use all four networks: `configs/paper_4nets.yaml` (the default `configs/paper.yaml` uses ArNetECG and
-  ArNet2, which `reproduce.py` runs itself; ECGFounder and Net1D outputs come from `tools/pytorch_competitors`).
+  ArNet2, which `reproduce.py` runs itself; ECGFounder and Net1D outputs come from `tools/pytorch_competitors/run_all.py`;
+  see section 3).
 * ArNetECG and ArNet2 return a constant for a recording that has a single window (they need neighbouring windows), so
   such recordings are fed that window twice; on CinC every window is fed as a duplicated pair.
 * ArNet2 is fed Pan-Tompkins beats (neurokit2 `pantompkins1985`); its numbers therefore differ slightly from runs that use

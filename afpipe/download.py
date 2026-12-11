@@ -5,14 +5,20 @@
     python download.py --db mitdb afdb       # a subset
     python download.py --list                # sources and sizes, no download
     python download.py --jobs 6              # concurrent downloads across all sources (default 6)
+    python download.py --db sph --import ~/Downloads/SPH_DATA.zip   # files fetched in a browser (zip, folder or files)
 
 Sources: PhysioNet databases as one ZIP each (AWS open-data mirror physionet-open.s3.amazonaws.com; NSTDB from physionet.org),
 Zenodo (IRIDIA-AF, Lithuanian cohort ECG files) and Mendeley Data (SPH, SPHDB). Downloads resume after an interruption,
 are checked against the size and the published checksum (Zenodo md5, Mendeley sha256), then extracted. A database is
 skipped when data/raw/<db>/.complete exists (use --force to fetch again). Archives are deleted after extraction unless
 --keep-archives is given.
+
+Mendeley Data (SPH, SPHDB) answers file downloads from many servers and cloud machines with HTTP 403 (a browser check);
+its file listing still works. Download those datasets in a browser ("Download All" on the dataset page) and pass the zip,
+the unpacked folder or the files to --import: every file is matched by name and checked against the size and sha256 that
+Mendeley publishes before it is installed, exactly as a download would be.
 """
-import argparse, hashlib, json, os, shutil, sys, threading, time, urllib.request, zipfile
+import argparse, hashlib, json, os, shutil, sys, threading, time, urllib.error, urllib.request, zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 S3 = "https://physionet-open.s3.amazonaws.com"
@@ -33,6 +39,7 @@ DATABASES = {
     "sph":       ("mendeley", dict(dataset="65wxym9w9w", keep=lambda n: n.endswith(".mat") or n.endswith(".csv"))),
     "sphdb":     ("mendeley", dict(dataset="z5sh7pwypd", keep=lambda n: n.endswith(".mat") or n.endswith(".csv"))),
 }
+PAGES = {"sph": "https://data.mendeley.com/datasets/65wxym9w9w/1", "sphdb": "https://data.mendeley.com/datasets/z5sh7pwypd/2"}
 PAPER = ["mitdb", "afdb", "ltaf", "nsrdb", "nstdb", "shdb", "sph", "sphdb", "iridia", "lithuania", "cinc2017"]
 
 
@@ -118,7 +125,7 @@ def _stream(url, part, prog, lo=0, hi=None, retries=6):
                         out.write(b); prog.add(len(b))
             return
         except Exception as e:
-            if k == retries - 1:
+            if k == retries - 1 or (isinstance(e, urllib.error.HTTPError) and e.code == 403):   # refused: retrying won't help
                 raise
             print(f"  retry {k + 1} {os.path.basename(part)}: {e}", flush=True); time.sleep(min(60, 2 ** k))
 
@@ -144,7 +151,13 @@ def fetch(f, path, prog, conns=4, split_mb=256):
                 with open(p, "rb") as src:
                     shutil.copyfileobj(src, out, 1 << 24)
                 os.remove(p)
-    got = os.path.getsize(part)
+    verify(f, part)
+    os.replace(part, path); return path
+
+
+def verify(f, part):
+    """Check a file against the published size and checksum; remove it and raise if either differs."""
+    got = os.path.getsize(part); n = f["size"]
     if n is not None and got != n:
         os.remove(part); raise IOError(f"{f['name']}: got {got} of {n} bytes (removed; rerun to fetch again)")
     if f["checksum"]:
@@ -153,8 +166,47 @@ def fetch(f, path, prog, conns=4, split_mb=256):
             for b in iter(lambda: fh.read(1 << 24), b""):
                 h.update(b)
         if h.hexdigest() != want:
-            os.remove(part); raise IOError(f"{f['name']}: {algo} mismatch (removed; rerun to fetch again)")
-    os.replace(part, path); return path
+            os.remove(part); raise IOError(f"{f['name']}: {algo} differs from the published one (removed)")
+
+
+def _index(paths):
+    """name -> (zip path or None, member or file path) for every file in the given zips, folders and files (.git skipped)."""
+    idx = {}
+    for p in paths:
+        p = os.path.expanduser(p)
+        if os.path.isdir(p):
+            for root, dirs, files in os.walk(p):
+                dirs[:] = [d for d in dirs if d != ".git"]
+                for n in files:
+                    idx.setdefault(n, (None, os.path.join(root, n)))
+        elif zipfile.is_zipfile(p):
+            with zipfile.ZipFile(p) as z:
+                for m in z.namelist():
+                    if not m.endswith("/") and "/.git/" not in "/" + m:
+                        idx.setdefault(os.path.basename(m), (p, m))
+        elif os.path.isfile(p):
+            idx.setdefault(os.path.basename(p), (None, p))
+        else:
+            sys.exit(f"--import: {p} not found")
+    return idx
+
+
+def import_local(db, files, paths, raw, dl, keep):
+    """Install files fetched by hand (e.g. in a browser): match by name, verify like a download, then finish."""
+    idx = _index(paths); missing = [f["name"] for f in files if f["name"] not in idx]
+    if missing:
+        raise IOError(f"{len(missing)} of {len(files)} files not found in {paths}: {', '.join(missing[:8])}"
+                      + (" ..." if len(missing) > 8 else ""))
+    os.makedirs(os.path.join(dl, db), exist_ok=True)
+    for f in files:
+        zp, m = idx[f["name"]]; dst = os.path.join(dl, db, f["name"]); part = dst + ".part"
+        if zp:
+            with zipfile.ZipFile(zp) as z, z.open(m) as src, open(part, "wb") as out:
+                shutil.copyfileobj(src, out, 1 << 22)
+        else:
+            shutil.copyfile(m, part)
+        verify(f, part); os.replace(part, dst); print(f"[{db}] {f['name']} verified", flush=True)
+    finish(db, files, raw, dl, keep)
 
 
 def _extract(zpath, dest, strip_top=True):
@@ -194,7 +246,12 @@ def main(argv=None):
     ap.add_argument("--conns", type=int, default=4, help="byte-range connections per file of 256 MB or more (default 4)")
     ap.add_argument("--list", action="store_true", help="show sources and sizes only")
     ap.add_argument("--keep-archives", action="store_true"); ap.add_argument("--force", action="store_true")
+    ap.add_argument("--import", dest="imports", nargs="+", metavar="PATH",
+                    help="install the --db databases from files you downloaded yourself (zips, folders or files), "
+                         "checked against the published sizes and checksums")
     a = ap.parse_args(argv)
+    if a.imports and a.db == PAPER:
+        sys.exit("--import needs --db naming the database(s) the files belong to, e.g. --db sph")
     bad = [d for d in a.db if d not in DATABASES]
     if bad:
         sys.exit(f"unknown database(s) {bad}; choose from {list(DATABASES)}")
@@ -208,6 +265,13 @@ def main(argv=None):
         print(f"[{d}] {DATABASES[d][0]}: {len(fs)} file(s), {sum(f['size'] or 0 for f in fs) / 1e9:.2f} GB")
     print(f"total {total / 1e9:.1f} GB to fetch")
     if a.list or not todo:
+        return
+    if a.imports:
+        for d in todo:
+            try:
+                import_local(d, listing[d], a.imports, a.raw, a.downloads, a.keep_archives)
+            except IOError as e:
+                sys.exit(f"[{d}] not imported: {e}")
         return
     os.makedirs(a.raw, exist_ok=True); os.makedirs(a.downloads, exist_ok=True)
     free = shutil.disk_usage(os.path.abspath(a.raw)).free
@@ -233,6 +297,9 @@ def main(argv=None):
         for x in fin:
             x.result()
     print(f"done in {(time.time() - prog.t0) / 60:.0f} min" + (f"; failed: {sorted(set(failed))} (rerun to resume)" if failed else ""))
+    for d in sorted(set(failed) & set(PAGES)):
+        print(f"[{d}] Mendeley refuses downloads from some machines (HTTP 403). Download it in a browser from {PAGES[d]}\n"
+              f"      (Download All), then: python download.py --db {d} --import <the zip or folder>", flush=True)
     sys.exit(1 if failed else 0)
 
 
