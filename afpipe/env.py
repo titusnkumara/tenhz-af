@@ -78,7 +78,8 @@ def preflight(here, competitor_python=None, need_competitors=True, store_built=F
                         "Python <= 3.12, then: python -m pip install -r requirements-arnet.txt  "
                         "(GPU: python -m pip install 'tensorflow[and-cuda]==2.16.2' 'numpy==1.26.4'); or pass --skip-competitors"))
         else:
-            ngpu = int(out.strip().split()[-1]) if out.strip().split()[-1].isdigit() else 0
+            mine = [l for l in out.splitlines() if l.startswith("(")]      # our print line; TensorFlow logs to stderr after it
+            ngpu = int(mine[-1].split()[-1]) if mine and mine[-1].split()[-1].isdigit() else 0
             if hw_nvidia and not has_nvidia:
                 warn.append(("an NVIDIA GPU is present but no driver is loaded",
                              "sudo apt install -y nvidia-driver-<ver>-server nvidia-utils-<ver>-server (see `ubuntu-drivers list --gpgpu`), then reboot"))
