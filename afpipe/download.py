@@ -100,9 +100,13 @@ class Progress:
                 print(f"  ... {self.done / 1e9:.2f} / {self.total / 1e9:.2f} GB, {rate / 1e6:.1f} MB/s, ETA {eta / 60:.0f} min", flush=True)
 
 
-def _stream(url, part, prog, lo=0, hi=None, retries=6):
-    """Append bytes lo..hi (inclusive; hi=None = to the end) of url to part, resuming from what part already holds."""
-    for k in range(retries):
+def _stream(url, part, prog, lo=0, hi=None, retries=8, total=None):
+    """Append bytes lo..hi (inclusive; hi=None = to the end) of url to part, resuming from what part already holds.
+    A connection the server closes early (Zenodo does this on long transfers) is resumed from the bytes received, not
+    restarted: `total` (whole-file length, when known) or the range tells how many bytes to expect. `retries` counts
+    attempts in a row that brought no new bytes; any progress resets the count and the back-off."""
+    k = 0; last = -1
+    while True:
         try:
             have = os.path.getsize(part) if os.path.exists(part) else 0
             if hi is not None and have >= hi - lo + 1:
@@ -123,11 +127,17 @@ def _stream(url, part, prog, lo=0, hi=None, retries=6):
                         if not b:
                             break
                         out.write(b); prog.add(len(b))
+            want = (hi - lo + 1) if hi is not None else total
+            got = os.path.getsize(part)
+            if want is not None and got < want:
+                raise IOError(f"connection closed after {got} of {want} bytes; resuming")
             return
         except Exception as e:
-            if k == retries - 1 or (isinstance(e, urllib.error.HTTPError) and e.code == 403):   # refused: retrying won't help
+            now = os.path.getsize(part) if os.path.exists(part) else 0
+            k = 0 if now > last else k + 1; last = now
+            if k >= retries or (isinstance(e, urllib.error.HTTPError) and e.code == 403):     # refused: retrying won't help
                 raise
-            print(f"  retry {k + 1} {os.path.basename(part)}: {e}", flush=True); time.sleep(min(60, 2 ** k))
+            print(f"  retry {os.path.basename(part)}: {e}", flush=True); time.sleep(min(60, 2 ** k))
 
 
 def fetch(f, path, prog, conns=4, split_mb=256):
@@ -137,7 +147,7 @@ def fetch(f, path, prog, conns=4, split_mb=256):
     part = path + ".part"; n = f["size"]
     ranged = n is not None and n >= split_mb * 1e6 and conns > 1 and _head(f["url"])[2]
     if not ranged:
-        _stream(f["url"], part, prog)
+        _stream(f["url"], part, prog, total=n)
     else:
         step = -(-n // conns); spans = [(a, min(a + step, n) - 1) for a in range(0, n, step)]
         pieces = [f"{part}{i}" for i in range(len(spans))]
