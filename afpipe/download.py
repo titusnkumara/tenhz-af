@@ -250,7 +250,8 @@ def finish(db, files, raw, dl, keep):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--db", nargs="*", default=PAPER, help=f"databases (default all): {' '.join(DATABASES)}")
+    ap.add_argument("--db", nargs="*", default=PAPER, help=f"databases (default all): {' '.join(DATABASES)}; "
+                    "also vitaldb, mimicaf (v2.1's unseen tests; need `pip install openpyxl`)")
     ap.add_argument("--raw", default="data/raw"); ap.add_argument("--downloads", default="data/downloads")
     ap.add_argument("--jobs", type=int, default=6, help="concurrent downloads (default 6)")
     ap.add_argument("--conns", type=int, default=4, help="byte-range connections per file of 256 MB or more (default 4)")
@@ -260,6 +261,17 @@ def main(argv=None):
                     help="install the --db databases from files you downloaded yourself (zips, folders or files), "
                          "checked against the published sizes and checksums")
     a = ap.parse_args(argv)
+    from . import unseen                                                     # VitalDB and MIMIC-III AF (v2.1's unseen tests)
+    for d in [d for d in a.db if d in unseen.FETCH]:
+        if a.list:
+            print(f"[{d}] {unseen.SOURCES[d]}")
+        elif a.force or not os.path.exists(os.path.join(a.raw, d, ".complete")):
+            unseen.FETCH[d](a.raw)
+        else:
+            print(f"[{d}] already complete, skipped")
+    a.db = [d for d in a.db if d not in unseen.FETCH]
+    if not a.db:
+        return
     if a.imports and a.db == PAPER:
         sys.exit("--import needs --db naming the database(s) the files belong to, e.g. --db sph")
     bad = [d for d in a.db if d not in DATABASES]

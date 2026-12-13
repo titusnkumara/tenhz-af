@@ -44,8 +44,9 @@ def load_config(path):
     for k, v in cfg["paths"].items():
         cfg["paths"][k] = v if os.path.isabs(v) else os.path.join(base, v)
     for d in cfg["databases"].values():                     # file paths inside database entries: relative to the config file
-        if d.get("metadata") and not os.path.isabs(d["metadata"]):
-            d["metadata"] = os.path.normpath(os.path.join(base, d["metadata"]))
+        for key in ("metadata", "intervals"):
+            if d.get(key) and not os.path.isabs(d[key]):
+                d[key] = os.path.normpath(os.path.join(base, d[key]))
     cfg["paths"] = {k: os.path.normpath(v) for k, v in cfg["paths"].items()}
     cfg["workers"] = cfg["workers"] or max(1, (os.cpu_count() or 2) - 1)   # 0: all cores but one
     if not cfg["test"]:
@@ -152,7 +153,11 @@ def load_wfdb(d, name, folder):
         first = int(ms[0])
     else:
         af = np.zeros(len(beats), bool); first = 0
-    return dict(sig=sig[:, 0], fs=float(fields["fs"]), ref_beats=beats, ref_af=af.astype(np.uint8), first_mark=first, mode="beats")
+    r = dict(sig=sig[:, 0], fs=float(fields["fs"]), ref_beats=beats, ref_af=af.astype(np.uint8), first_mark=first, mode="beats")
+    if d.get("metadata") and os.path.exists(d["metadata"]):                 # patient ids, e.g. VitalDB cases -> subjects
+        import pandas as pd
+        M = pd.read_csv(d["metadata"], dtype=str); r["group"] = dict(zip(M.record_id, M.patient_id)).get(name, name)
+    return r
 
 
 def load_sph(d, name, raw):

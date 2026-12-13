@@ -12,6 +12,8 @@ out["af"], out["t_start"], out["t_end"], out["af_burden"]
 ```
 python -m v2 path/to/record --out windows.csv        # WFDB record; or .npy/.csv with --fs
 python -m v2.reproduce                                # development results below, from the raw databases (download.py)
+python download.py --db vitaldb mimicaf && python -m v2.reproduce vitaldb mimicaf   # the two unseen databases
+python -m v2.compare_unseen --update-table && python -m v2.figure                     # v1 and the networks on them
 python -m v2.fit_timing --check                       # refits the timing evidence on MITDB with added noise
 python tests/test_v2.py
 ```
@@ -54,7 +56,7 @@ on the external databases, much as a clinician's threshold comes from seeing man
   other six), they score the left-out database almost as well: mean 94.80 against 95.16 with the frozen constants
   (Lithuania -1.73, IRIDIA-AF -0.42, others within 0.33). So about 0.4 points of the development mean is optimism.
   Two chosen values lay at the edge of the search grid.
-- On VitalDB and MIMIC-III, which played no part in choosing them, the same constants held (F1 98.13 and 98.85).
+- On VitalDB and MIMIC-III, which played no part in choosing them, the same constants held (F1 97.17 and 98.85).
 
 The feature set and the model design were also developed while working with the external databases. The per-recording
 stage (valley, HMM, overrides) is the paper model's, unchanged.
@@ -81,15 +83,27 @@ MITDB are in [`comparison.csv`](comparison.csv), with every value below.
 | NSRDB, specificity | 100.00 | 99.25 | 100.00 | 99.84 | 99.73 | 99.94 |
 | NSTDB (noise), specificity | 100.00 | 91.11 | 100.00 | 88.65 | 79.44 | 98.52 |
 | CinC 2017, recording F1 (out of scope) | 81.95 | 77.30 | 83.97 | 77.70 | 48.11 | 73.41 |
-| **VitalDB (unseen)** | **98.13** | 95.33 | 96.14 | 92.96 | 90.34 | 90.84 |
-| v2.1 minus model [95% CI] | | +2.81 [+0.85, +5.03] | +1.99 [-0.14, +4.83] | +5.17 [+1.85, +9.67] | +7.79 [+5.57, +10.52] | +7.29 [+5.18, +9.87] |
-| **MIMIC-III AF (unseen)** | **98.85** | 98.00 | 86.92 | 97.24 | 96.47 | 91.11 |
-| v2.1 minus model [95% CI] | | +0.86 [-0.17, +3.20] | +11.93 [+0.26, +26.92] | +1.61 [+0.31, +3.74] | +2.38 [+0.20, +5.29] | +7.73 [+3.56, +12.57] |
+| **VitalDB (unseen)** | **97.17** | 94.80 | 96.20 | 93.02 | 90.39 | 90.87 |
+| v2.1 minus model [95% CI] | | +2.37 [+0.05, +4.94] | +0.97 [-1.70, +4.06] | +4.15 [+0.52, +8.81] | +6.78 [+3.94, +9.91] | +6.30 [+3.59, +9.10] |
+| **MIMIC-III AF (unseen)** | **98.85** | 98.00 | 86.84 | 97.24 | 96.47 | 91.12 |
+| v2.1 minus model [95% CI] | | +0.85 [-0.17, +3.21] | +12.01 [+0.26, +27.95] | +1.61 [+0.30, +3.81] | +2.38 [+0.27, +5.55] | +7.73 [+3.49, +12.38] |
 | parameters | 94 | about 600 | 2.43 M | 1.62 M | 30.8 M | 30.7 M |
 | training data | MITDB, 24 h | MITDB, 24 h | UVAF, 51,386 h | UVAF, 51,386 h | HEEDB, about 30,000 h | CinC 2017, about 70 h |
 
 Intervals resample patients (2,000 resamples). VitalDB and MIMIC-III were scored once with v2.1 (4 Dec 2026), and
 played no part in any choice. SHDB-AF was assembled by the developers of ArNetECG and ArNet2 (their external test set).
+
+**Unseen databases.** Both are rebuilt from their public sources (`afpipe/unseen.py`) and scored by
+`v2/compare_unseen.py`, the same rules for every model: the whole recording runs, labelled windows inside the annotated
+interval are scored, F1 is pooled over windows (v1: mean of its 10 seeds).
+- VitalDB: labels of the VitalDB Arrhythmia Database v1.0.0 (PhysioNet, doi 10.13026/axd6-wm13); reference beats are
+  those labelled AFIB/AFL or a non-AF rhythm (Noise, Unclassifiable and unlabelled beats are not). Lead II (500 Hz) of
+  the whole case from VitalDB's per-track CSV service; 481 cases, 9,835 scored windows. First scored at 98.13 for v2.1
+  (4 Dec 2026); the service's signals now end 10-25 samples earlier, which moves a few windows (459 of 481 cases as
+  scored; cases 387 and 746 hold most of the difference), so the rebuild gives 97.17. The networks move by 0.06 or less.
+- MIMIC-III AF: lead II (125 Hz) of the MIMIC-III Waveform Database Matched Subset with Bashar et al.'s AF onset/offset
+  sheet (45 subjects, 23 with AF; for AF subjects the waveform holding the onset, scored from onset to offset). Rebuilds
+  as scored on 4 Dec 2026 (v2.1 and v1 exactly, networks within 0.1).
 
 **The claim this supports:** on two databases no model had seen, v2.1 matches or exceeds four released deep networks
 trained on up to 51,386 h. Its 94 stored numbers are weights and scalings fitted on 24 h of MITDB (with added noise for
