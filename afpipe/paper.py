@@ -682,36 +682,51 @@ def fig_5(er, fr, out):
     _save(fig, out, "fig5_patient_disagreement")
 
 
+def record_outcomes(er, margin=0.05, both=0.20):
+    """Per network: recordings on which ours makes at least `margin` fewer window errors, on which the two are within
+    `margin`, on which the network makes at least `margin` fewer, and on which both get more than `both` of windows wrong."""
+    d = er.err_ours - er.err_comp
+    return dict(ours=int((d <= -margin).sum()), tie=int(((d > -margin) & (d < margin)).sum()), comp=int((d >= margin).sum()),
+                both=int(((er.err_ours > both) & (er.err_comp > both)).sum()), n=len(er))
+
+
 def fig_5_multi(ers, frs, out):
-    """Fig 5 with more than two networks: one column per network. Top row: share of windows wrong per recording, ours
-    against the network; bottom row: F1 difference ours − network as recordings are removed (fragility)."""
+    """Fig 5 with more than two networks. Top: for each network, the recordings on which ours is at least 5 percentage
+    points better (share of windows wrong), within 5 points, or the network is at least 5 points better. Bottom: F1
+    difference ours − network per database as recordings are removed (fragility)."""
+    fig_5_draw({c: record_outcomes(e) for c, e in ers.items()}, frs, out)
+
+
+def fig_5_draw(outs, frs, out):
+    """Draw Fig 5 from the per-network recording outcomes (record_outcomes) and the fragility curves."""
     import matplotlib.pyplot as plt
     style()
-    comps = list(ers); n = len(comps); sq = lambda v: np.sqrt(100 * np.asarray(v)); lim = sq(1.0); tk = [0, 5, 25, 100]
-    fig, ax = plt.subplots(2, n, figsize=(7.4, 4.3), gridspec_kw=dict(hspace=0.62, wspace=0.42, height_ratios=[1, 0.9]))
+    comps = list(outs); n = len(comps)
+    fig = plt.figure(figsize=(7.4, 4.6)); gs = fig.add_gridspec(2, n, hspace=0.75, wspace=0.42, height_ratios=[0.62, 1])
+    a = fig.add_subplot(gs[0, :]); y = np.arange(n)[::-1]; tot = max(o["n"] for o in outs.values())
+    seg = [("ours", "minimal detector ≥ 5 points better", COLORS["ours"], "white"), ("tie", "within 5 points", "#d9d9d9", "black"),
+           ("comp", "network ≥ 5 points better", "#c0392b", "white")]
+    for yy, comp in zip(y, comps):
+        o = outs[comp]; left = 0
+        for k, lab, col, tc in seg:
+            a.barh(yy, o[k], left=left, color=col, height=0.62, label=lab if yy == y[0] else None, edgecolor="white", lw=0.6)
+            a.text(left + o[k] / 2, yy, str(o[k]), ha="center", va="center", fontsize=7, color=tc); left += o[k]
+        a.text(tot * 1.01, yy, f"both > 20% wrong: {o['both']}", va="center", fontsize=6.5, color="0.3")
+    a.set_yticks(y, [f"vs {LABELS.get(c, c)}" for c in comps]); a.set_xlim(0, tot); a.set_xlabel(f"Recordings (of {tot}), by difference in share of windows wrong")
+    a.legend(frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=3, handlelength=1.2, columnspacing=1.2)
+    a.spines["left"].set_visible(False); a.tick_params(axis="y", length=0)
     for j, comp in enumerate(comps):
-        lab = LABELS.get(comp, comp); a, b = ax[0, j], ax[1, j]; er = ers[comp]
-        for db, g in er.groupby("db", sort=False):
-            a.scatter(sq(g.err_comp), sq(g.err_ours), s=6, color=DB_COLORS.get(db, "0.5"), alpha=.75, lw=0, label=db)
-        a.plot([0, lim], [0, lim], color="0.5", lw=.8, ls="--"); a.set_xticks(np.sqrt(tk), tk); a.set_yticks(np.sqrt(tk), tk)
-        a.set_xlim(-.3, lim + .3); a.set_ylim(-.3, lim + .3); a.set_aspect("equal")
-        d = er.err_ours - er.err_comp
-        a.set_title(f"vs {lab}", loc="left", pad=14); a.set_xlabel(f"{lab}: wrong (%)")
-        a.text(0, 1.04, f"ours {(d <= -0.05).sum()} / {lab} {(d >= 0.05).sum()} better", transform=a.transAxes, fontsize=6, color="0.35")
-        if j == 0:
-            a.set_ylabel("Ours: wrong (%)")
-        fr = frs[comp]
+        lab = LABELS.get(comp, comp); b = fig.add_subplot(gs[1, j]); fr = frs[comp]
         for db, g in fr.groupby("db", sort=False):
-            b.plot(g.k, g["diff"], "o-", ms=2, lw=1, color=DB_COLORS.get(db, "0.5"))
+            b.plot(g.k, g["diff"], "o-", ms=2, lw=1, color=DB_COLORS.get(db, "0.5"), label=db)
         b.axhline(0, color="0.5", lw=.8, ls="--"); b.set_xticks(range(0, int(fr.k.max()) + 1, 2)); b.set_xlabel("Recordings removed")
         b.set_title(f"ours − {lab}", loc="left")
         if j == 0:
-            b.set_ylabel("F1 difference (points)")
-    h, l = ax[0, 0].get_legend_handles_labels()
-    fig.legend(h, l, frameon=False, loc="lower center", ncol=len(l), bbox_to_anchor=(0.5, -0.02), handletextpad=0.1, columnspacing=1.0, markerscale=1.6)
-    fig.text(0.07, 0.93, "A", fontweight="bold", fontsize=10); fig.text(0.07, 0.47, "B", fontweight="bold", fontsize=10)
-    fig.text(0.11, 0.93, "The models fail on different patients (windows wrong per recording)", fontsize=8)
-    fig.text(0.11, 0.47, "Most database-level gaps rest on a few patients (recordings that most close the gap removed first)", fontsize=8)
+            b.set_ylabel("F1 difference (points)"); h, l = b.get_legend_handles_labels()
+    fig.legend(h, l, frameon=False, loc="lower center", ncol=len(l), bbox_to_anchor=(0.5, -0.03), handletextpad=0.3, columnspacing=1.0)
+    fig.text(0.05, 0.955, "A", fontweight="bold", fontsize=10); fig.text(0.05, 0.50, "B", fontweight="bold", fontsize=10)
+    fig.text(0.09, 0.955, "On most recordings the two models are within 5 points; each model wins some", fontsize=8)
+    fig.text(0.09, 0.50, "Most database-level gaps rest on a few recordings (those that most close the gap removed first)", fontsize=8)
     _save(fig, out, "fig5_patient_disagreement")
 
 
