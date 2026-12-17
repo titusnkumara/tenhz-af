@@ -1,4 +1,4 @@
-"""Fit v2.1's timing evidence on MITDB with added noise (the recipe of tools/train_guard.py):
+"""Fit v2's timing evidence (unchanged from v2.1 to v2.2) on MITDB with added noise (the recipe of tools/train_guard.py):
 
     python -m v2.fit_timing [--config configs/paper.yaml] [--mitdb <dir>] [--nstdb <dir>] [--check]
 

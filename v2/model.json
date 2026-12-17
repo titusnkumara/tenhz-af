@@ -1,13 +1,13 @@
 {
- "name": "sky-AB-ramp",
- "created_utc": "2026-12-01T15:34:43+00:00",
+ "name": "v2.2",
+ "created_utc": "2026-12-17T00:00:00+00:00",
  "description": "One model, two modes. A: 10 Hz only (interval model + min-max timing evidence). B: A plus a P-wave check on 8 s of 20 Hz signal (160 numbers) once a minute, used only when the buffers are supplied.",
- "status": "frozen before scoring. Weights fitted on MITDB only. The noise ramp is set from noisy MITDB only. The remaining hand-set constants (offset shift, link, timing and P-check constants) are unchanged from sky-AB and were chosen during development on AFDB, LTAFDB, SHDB-AF, SPH, SPHDB, IRIDIA-AF, Lithuania, NSRDB, NSTDB and CinC 2017",
+ "status": "frozen before scoring. Every fitted number comes from MITDB only: rhythm-unit weights, noise estimate, noise ramp, timing evidence, HMM stay probabilities. v2.1's operating-point offset and its four link constants, which were chosen on the external databases, are removed: the rhythm unit's log-odds are used as they are. Chosen during development with the external databases in view: which five RR features, their parameters, and the timing measure's settings. The scale (raw log-odds rather than a Platt fit) was chosen by record-wise 8-fold cross-validation on MITDB (F1 77.47 against 74.85) before any external database was scored.",
  "interval_model": {
   "name": "sky-P",
   "created_utc": "2026-12-01T10:25:29+00:00",
   "training": "weights fitted on MITDB only (48 records, 8 shifted grids, 13279 windows, 1530 AF), one L2 logistic unit, C=0.03, balanced classes",
-  "tuning": "feature choice, offset shift (+1.25), link constants and tempering threshold (2 dB) chosen with error analysis on the external databases; not a held-out result",
+  "tuning": "none on external data for the operating point (v2.1's offset +1.25 and link constants removed in v2.2); feature choice made with error analysis on the external databases during v2 development",
   "features": [
    "p_nec_rel",
    "sampen",
@@ -56,11 +56,11 @@
    -1.1763713239984452
   ],
   "bias": -4.211144807514495,
-  "offset": -0.8373862119430933,
+  "offset": 0.0,
   "link": {
-   "sp": 0.3,
-   "gp": 2.0,
-   "sn": 0.4,
+   "sp": 1.0,
+   "gp": 1.0,
+   "sn": 1.0,
    "gn": 1.0
   },
   "senior": {
@@ -140,7 +140,7 @@
   "noise_gate_db": 16.0,
   "max_distance_s": 90.0
  },
- "derived_from": "sky-AB frozen 2026-12-01 (sha256 of model file a7ec3d23e1f144a7...); only the noise handling differs",
+ "derived_from": "v2.1 (v2/model_v2.1.json, sha256 f5de2e91...): interval_model.offset set to 0 and the link to the identity; nothing else changed",
  "noise_ramp": {
   "zero_db": 3.75,
   "full_db": 12.0,

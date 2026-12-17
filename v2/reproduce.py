@@ -5,7 +5,7 @@
 
 Each record goes raw ECG -> TiTen beats + 10 Hz stream (v2.pipeline.stream) -> 64-beat windows with reference labels
 (afpipe.sig.window_labels) -> v2.core.predict_record on the labelled windows (the convention of the development tables).
-VitalDB and MIMIC-III AF, as they were scored: v2.1 runs on the whole recording, and the labelled windows lying wholly
+VitalDB and MIMIC-III AF, as they were scored: the model runs on the whole recording, and the labelled windows lying wholly
 inside the annotated interval (data/raw/<db>/intervals.csv) are scored.
 Prints F1 (specificity for NSRDB/NSTDB) with a patient-resampled 95% interval, and the frozen value it must match."""
 import argparse, multiprocessing, os, sys, time
@@ -16,9 +16,23 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 from afpipe import data, run, sig
 
-EXPECTED = dict(afdb=97.70, ltaf=98.16, shdb=88.78, sph=99.79, sphdb=92.42, iridia=97.01, lithuania=92.30,
-                cinc2017=82.14, nsrdb=100.00, nstdb=100.00,                   # v2.1, 4 Dec 2026 (Sp for nsrdb, nstdb)
-                vitaldb=97.17, mimicaf=98.85)          # unseen, as rebuilt from the public sources (VitalDB 98.13 when scored, 4 Dec 2026)
+EXPECTED_V21 = dict(afdb=97.70, ltaf=98.16, shdb=88.78, sph=99.79, sphdb=92.42, iridia=97.01, lithuania=92.30,
+                    cinc2017=82.14, nsrdb=100.00, nstdb=100.00,               # v2.1, 4 Dec 2026 (Sp for nsrdb, nstdb)
+                    vitaldb=97.17, mimicaf=98.85)      # unseen, as rebuilt from the public sources (VitalDB 98.13 when scored, 4 Dec 2026)
+EXPECTED_V22 = dict(afdb=95.54, ltaf=98.05, shdb=88.52, sph=99.72, sphdb=90.40, iridia=96.76, lithuania=93.09,
+                    cinc2017=83.21, nsrdb=100.00, nstdb=100.00, vitaldb=97.74, mimicaf=98.64)   # v2.2, 17 Dec 2026
+_V21_SHA = "f5de2e915c6ee51d54ba9096d244122d765400d7fe99d0880c026a2f50cae229"
+
+
+def _expected():
+    """The frozen values of the model file in use (v2.2 by default; v2.1 with TENHZ_AF_V2_MODEL=v2/model_v2.1.json)."""
+    import hashlib
+    from v2 import core
+    v21 = hashlib.sha256(open(core.MODEL_FILE, "rb").read()).hexdigest() == _V21_SHA
+    return ("v2.1", EXPECTED_V21) if v21 else ("v2.2", EXPECTED_V22)
+
+
+EXPECTED = EXPECTED_V22
 SP_ONLY = ("nsrdb", "nstdb")
 UNSEEN = {"vitaldb": {"fmt": "wfdb", "lead": 0, "beat_ext": "atr", "metadata": "vitaldb/metadata.csv", "intervals": "vitaldb/intervals.csv"},
           "mimicaf": {"fmt": "iridia", "fs": 125, "lead": 0, "metadata": "mimicaf/metadata.csv", "intervals": "mimicaf/intervals.csv"}}
@@ -83,7 +97,8 @@ def main(argv=None):
     with ProcessPoolExecutor(nwk, mp_context=ctx, initializer=_init, initargs=(cfg, sems)) as ex:
         for db, grp, c in ex.map(_work, [t for _, t in tasks], chunksize=1):
             out[db][grp] = out[db].get(grp, 0) + c; nrec[db] += int(c.sum() > 0)
-    print(f"done in {time.time() - t0:.0f} s\n\n{'database':10s} {'metric':6s} {'v2':>7s} {'95% CI':>17s} {'frozen':>7s}  match")
+    name, EXPECTED = _expected()
+    print(f"model {name}; done in {time.time() - t0:.0f} s\n\n{'database':10s} {'metric':6s} {'v2':>7s} {'95% CI':>17s} {'frozen':>7s}  match")
     ok = True
     for db in a.dbs:
         sp = db in SP_ONLY; G = np.array(list(out[db].values())); v = _metric(G.sum(0), sp)
@@ -92,7 +107,7 @@ def main(argv=None):
         print(f"{db:10s} {'Sp' if sp else 'F1':6s} {v:7.2f} [{np.percentile(bs, 2.5):6.2f}, {np.percentile(bs, 97.5):6.2f}] {EXPECTED[db]:7.2f}  {'yes' if m else 'NO'}  ({nrec[db]} records scored)")
     af = [db for db in a.dbs if db not in SP_ONLY and db != "cinc2017"]
     if len(af) == 7:
-        print(f"\nmean F1 over the 7 AF databases: {np.mean([_metric(np.array(list(out[d].values())).sum(0), False) for d in af]):.2f} (v2.1: 95.16)")
+        print(f"\nmean F1 over the 7 AF databases: {np.mean([_metric(np.array(list(out[d].values())).sum(0), False) for d in af]):.2f} (v2.2: 94.58; v2.1: 95.16)")
     return 0 if ok else 1
 
 

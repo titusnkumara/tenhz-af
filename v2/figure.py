@@ -1,4 +1,4 @@
-"""The v2.1 comparison figure (docs/figures/v2_comparison.png) from v2/comparison.csv.
+"""The v2.2 comparison figure (docs/figures/v2_comparison.png) from v2/comparison.csv.
 
     python -m v2.figure [--csv v2/comparison.csv] [--out docs/figures/v2_comparison.png]
 
@@ -11,7 +11,7 @@ import pandas as pd
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEV = ["AFDB", "LTAFDB", "SHDB-AF", "SPH", "SPHDB", "IRIDIA-AF", "Lithuania"]
 UNSEEN = [("VitalDB", "VitalDB"), ("MIMIC-III", "MIMIC-III")]
-STYLE = {"v2.1": ("#c0392b", "D", 9), "v1 (paper)": ("#555555", "s", 7), "ArNetECG": ("#4a74a8", "o", 7),
+STYLE = {"v2.2": ("#c0392b", "D", 9), "v1 (paper)": ("#555555", "s", 7), "ArNetECG": ("#4a74a8", "o", 7),
          "ArNet2": ("#6fb7b0", "o", 7), "ECGFounder": ("#b27aa6", "^", 7), "Net1D": ("#e3a23a", "v", 7)}
 LABEL = {"v1 (paper)": "v1"}
 
@@ -32,8 +32,8 @@ def draw(T, out):
     models = list(T.model); k = len(models); off = np.linspace(-0.3, 0.3, k)
     for j, m in enumerate(models):
         col, mk, sz = STYLE[m]; r = T[T.model == m].iloc[0]
-        kw = dict(color=col, marker=mk, s=sz ** 2 * (1.25 if m == "v2.1" else 1), zorder=4 if m == "v2.1" else 3,
-                  edgecolors="k" if m == "v2.1" else "none", linewidths=0.8)
+        kw = dict(color=col, marker=mk, s=sz ** 2 * (1.25 if m == "v2.2" else 1), zorder=4 if m == "v2.2" else 3,
+                  edgecolors="k" if m == "v2.2" else "none", linewidths=0.8)
         a.scatter(np.arange(len(DEV)) + off[j], [r[d] for d in DEV], label=m, **kw)
         for i, (col_name, _) in enumerate(UNSEEN):
             v, lo, hi = _ci(r[col_name]); x = i + off[j] * 1.2
@@ -44,7 +44,7 @@ def draw(T, out):
                    textcoords="offset points", color=col, va="center", fontsize=11)
     a.set_xticks(range(len(DEV))); a.set_xticklabels(DEV, rotation=30, ha="right"); a.set_ylim(50, 101.5)
     a.set_ylabel("Window F1 (%)"); a.legend(ncol=2, frameon=False, loc="lower left")
-    a.set_title("Seven Holter databases\n(v2.1 weights from MITDB only)", loc="left")
+    a.set_title("Seven Holter databases\n(v2.2: every number fitted on MITDB)", loc="left")
     b.set_xticks(range(len(UNSEEN))); b.set_xticklabels([u for _, u in UNSEEN]); b.set_xlim(-0.6, len(UNSEEN) - 0.4)
     b.set_ylabel("Window F1 (%), 95% CI")
     b.set_title("Unseen databases", loc="left")

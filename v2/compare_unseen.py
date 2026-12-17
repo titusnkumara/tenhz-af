@@ -1,4 +1,4 @@
-"""v2.1 against v1 and the four released networks on the two unseen databases (VitalDB, MIMIC-III AF), rebuilt from
+"""v2.2 against v1 and the four released networks on the two unseen databases (VitalDB, MIMIC-III AF), rebuilt from
 their public sources. Run after:
 
     python download.py --db vitaldb mimicaf                                   # the two databases (afpipe/unseen.py)
@@ -9,10 +9,10 @@ their public sources. Run after:
     python -m v2.compare_unseen --update-table                                 # this script; then python -m v2.figure
 
 Rules, the same for every model: it runs on the whole recording, and only labelled windows lying wholly inside the
-annotated interval (data/raw/<db>/intervals.csv) are scored. v2.1 and v1 use 64-beat windows labelled by
+annotated interval (data/raw/<db>/intervals.csv) are scored. v2.2 and v1 use 64-beat windows labelled by
 afpipe.sig.window_labels; each network uses its own native windows, labelled by afpipe.competitors.window_labels, and
 its released decision. F1 is pooled over windows; v1 is the mean F1 of its 10 seeds. Intervals and paired differences
-(v2.1 minus model) resample patients (2,000 resamples, the same draws for every model).
+(v2.2 minus model) resample patients (2,000 resamples, the same draws for every model).
 Writes results/unseen/counts.csv (per recording and model) and results/unseen/comparison.csv."""
 import argparse, glob, multiprocessing, os, pickle, sys, time
 from concurrent.futures import ProcessPoolExecutor
@@ -43,7 +43,7 @@ def _init(cfg, seeds, dbs):
 
 
 def _record(task):
-    """v2.1 and every v1 seed on one whole recording: counts over the labelled windows inside the interval."""
+    """v2.2 and every v1 seed on one whole recording: counts over the labelled windows inside the interval."""
     from v2 import pipeline as D, core
     db, name, loc = task; cfg = _G["cfg"]; S = cfg["senior"]; nb = cfg["windows"]["beats"]
     r = data.convert(cfg["databases"][db], name, loc); x = r.pop("sig"); fs = float(r["fs"]); grp = str(r.get("group", name))
@@ -52,11 +52,11 @@ def _record(task):
         return out, {}
     s0, s1 = _G["iv"][db].loc[name, ["start_s", "end_s"]]
     res = {}
-    # v2.1
+    # v2.2
     b, si, sv = D.stream(x, fs); nw = sig.n_windows(b, 64); y = sig.window_labels(b, nw, 64, r)
     keep = (y[:nw] >= 0) & (b[0:nw * 64:64] / fs >= s0) & (b[64:nw * 64 + 1:64] / fs <= s1)
     if keep.any():
-        res["v2.1"] = _counts(core.predict_record(b, si, sv, fs)["pred"][keep], y[:nw][keep] == 1)
+        res["v2.2"] = _counts(core.predict_record(b, si, sv, fs)["pred"][keep], y[:nw][keep] == 1)
     # v1: the paper's detector, features and per-recording stage on every window of the recording
     b, si, sv = sig.detect_record(x, fs, cfg["sparse"], sig._G["det"]); del x
     nw = sig.n_windows(b, nb); y = sig.window_labels(b, nw, nb, r)
@@ -134,7 +134,7 @@ def main(argv=None):
         for meta, res in ex.map(_record, [t for _, t in tasks], chunksize=1):
             rows += [dict(meta, model=k, tp=c[0], fp=c[1], fn=c[2], tn=c[3]) for k, c in res.items()]
             groups[meta["db"]][meta["record"]] = meta["group"]
-    print(f"v2.1 and v1: {time.time() - t0:.0f} s", flush=True)
+    print(f"v2.2 and v1: {time.time() - t0:.0f} s", flush=True)
     C = pd.DataFrame(rows); thr = mitdb_thresholds(cfg)
     if thr:
         print("MITDB thresholds: " + ", ".join(f"{k} {v:.2f}" for k, v in thr.items()), flush=True)
@@ -147,7 +147,7 @@ def main(argv=None):
         d = C[C.db == db]; d = d[d[["tp", "fp", "fn", "tn"]].sum(axis=1) > 0]                # recordings with scored windows
         grp = sorted(d.group.unique()); gi = {g: i for i, g in enumerate(grp)}
         lv2 = [f"{m} (MITDB threshold)" for m in NETS if f"{m} (MITDB threshold)" in set(d.model)]
-        models = ["v2.1"] + [f"v1 seed {k:02d}" for k in range(1, 11)] + list(NETS) + lv2
+        models = ["v2.2"] + [f"v1 seed {k:02d}" for k in range(1, 11)] + list(NETS) + lv2
         A = np.zeros((len(models), len(grp), 4), np.int64)                    # model x patient x (tp, fp, fn, tn)
         for i, m in enumerate(models):
             for _, r in d[d.model == m].iterrows():
@@ -155,13 +155,13 @@ def main(argv=None):
         B = np.random.default_rng(1).integers(0, len(grp), (a.boot, len(grp)))
         P = f1(A.sum(1)); Pb = np.stack([f1(A[:, b].sum(1)) for b in B])         # (boot, model)
         v1, v1b = P[1:11].mean(), Pb[:, 1:11].mean(1)
-        est = {"v2.1": (P[0], Pb[:, 0]), "v1 (paper)": (v1, v1b), **{m: (P[11 + j], Pb[:, 11 + j]) for j, m in enumerate(list(NETS) + lv2)}}
+        est = {"v2.2": (P[0], Pb[:, 0]), "v1 (paper)": (v1, v1b), **{m: (P[11 + j], Pb[:, 11 + j]) for j, m in enumerate(list(NETS) + lv2)}}
         for m, (v, vb) in est.items():
-            dlt = est["v2.1"][0] - v; db_ = est["v2.1"][1] - vb
+            dlt = est["v2.2"][0] - v; db_ = est["v2.2"][1] - vb
             res.append(dict(db=db, model=m, f1=round(v, 2), lo=round(np.percentile(vb, 2.5), 2), hi=round(np.percentile(vb, 97.5), 2),
-                            v21_minus=None if m == "v2.1" else round(dlt, 2),
-                            v21_minus_lo=None if m == "v2.1" else round(np.percentile(db_, 2.5), 2),
-                            v21_minus_hi=None if m == "v2.1" else round(np.percentile(db_, 97.5), 2),
+                            v21_minus=None if m == "v2.2" else round(dlt, 2),
+                            v21_minus_lo=None if m == "v2.2" else round(np.percentile(db_, 2.5), 2),
+                            v21_minus_hi=None if m == "v2.2" else round(np.percentile(db_, 97.5), 2),
                             windows=int(d[d.model == ("v1 seed 01" if m == "v1 (paper)" else m)][["tp", "fp", "fn", "tn"]].values.sum()),
                             patients=len(grp)))
         print(f"[{db}] v1 seeds: " + " ".join(f"{v:.2f}" for v in P[1:11]), flush=True)
@@ -182,8 +182,8 @@ def update_table(R, path):
             T.loc[row, f"{col[r.db]}, MITDB threshold (level 2)"] = f"{r.f1:.2f}"
             continue
         T.loc[row, col[r.db]] = f"{r.f1:.2f} [{r.lo:.2f}, {r.hi:.2f}]"
-        if m != "v2.1":
-            T.loc[row, f"{col[r.db]}: v2.1 minus model"] = f"{r.v21_minus:+.2f} [{r.v21_minus_lo:+.2f}, {r.v21_minus_hi:+.2f}]"
+        if m != "v2.2":
+            T.loc[row, f"{col[r.db]}: v2.2 minus model"] = f"{r.v21_minus:+.2f} [{r.v21_minus_lo:+.2f}, {r.v21_minus_hi:+.2f}]"
     T.to_csv(path, index=False)
 
 

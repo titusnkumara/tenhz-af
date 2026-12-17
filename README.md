@@ -4,12 +4,13 @@ A minimal atrial fibrillation (AF) detector: one ECG lead read as its minimum an
 20 hand-made features per 64-beat window and about 600 parameters in all. It was trained once, on 24 h of MITDB,
 in about 15 s on a laptop.
 
-> **To detect AF, use v2.1** ([`v2/`](v2/), [model card](v2/MODEL_CARD.md)): the same method with 94 stored numbers,
-> every weight fitted on MITDB alone. On two databases no model had seen it scores F1 97.17% (VitalDB) and 98.85%
-> (MIMIC-III AF), matching or exceeding four released deep networks. Both databases are open (no account) and rebuild with
+> **To detect AF, use v2.2** ([`v2/`](v2/), [model card](v2/MODEL_CARD.md)): the same method with 89 stored numbers,
+> every one fitted on MITDB alone, with no operating point tuned on other data. On two databases no model had seen it
+> scores F1 97.74% (VitalDB) and 98.64% (MIMIC-III AF), matching or exceeding four released deep networks. Both
+> databases are open (no account) and rebuild with
 > `python download.py --db vitaldb mimicaf && python -m v2.reproduce vitaldb mimicaf`.
 >
-> ![v2.1 against v1 and four released networks](docs/figures/v2_comparison.png)
+> ![v2.2 against v1 and four released networks](docs/figures/v2_comparison.png)
 >
 > ```python
 > from v2 import detect
@@ -212,16 +213,18 @@ Each runs with the weights and decision rule released by its developers, unchang
 * Net1D: Hong S. resnet1d, with a Net1D trained on the PhysioNet/CinC Challenge 2017 data [software].
   https://github.com/hsd1503/resnet1d (CinC 2017 is its training data, so its CinC score is not an external test)
 
-### v2.1
+### v2.2
 
-v2.1 is one logistic unit on five RR-interval features, plus pre-QRS timing evidence and a noise ramp. Its weights are
-fitted on MITDB (24 h), the noise-related ones on MITDB with added noise recordings. Five constants that set the
-operating point came from experience with the external databases; chosen again with each database left out, they cost
-0.4 F1 points on average. The four networks were trained on up to 51,386 h. See the [model card](v2/MODEL_CARD.md).
+v2.2 is one logistic unit on five RR-interval features, plus pre-QRS timing evidence and a noise ramp. Every fitted
+number comes from MITDB (24 h), the noise-related ones from MITDB with added noise recordings. v2.1 also had an offset
+and four link constants chosen on the development databases; v2.2 removes them. They were worth 0.58 F1 points on the
+seven development databases and nothing on the two unseen ones (VitalDB +0.57 without them, MIMIC-III AF -0.21). The
+four networks were trained on up to 51,386 h. See the [model card](v2/MODEL_CARD.md);
+`TENHZ_AF_V2_MODEL=v2/model_v2.1.json` runs v2.1 exactly as released.
 
 The two unseen databases are rebuilt from their public sources by `download.py --db vitaldb mimicaf`
 ([`afpipe/unseen.py`](afpipe/unseen.py); VitalDB about 10 min, MIMIC-III AF a few hours because PhysioNet throttles
-long transfers; 10 GB). `python -m v2.reproduce vitaldb mimicaf` scores v2.1 in minutes, and
+long transfers; 10 GB). `python -m v2.reproduce vitaldb mimicaf` scores v2.2 in minutes, and
 [`v2/compare_unseen.py`](v2/compare_unseen.py) scores v1 and the four networks under the same rules and rewrites
 [`v2/comparison.csv`](v2/comparison.csv), from which `python -m v2.figure` draws the figure above.
 
@@ -229,10 +232,10 @@ long transfers; 10 GB). `python -m v2.reproduce vitaldb mimicaf` scores v2.1 in 
   Unclassifiable and unlabelled beats are not reference beats). MIMIC-III AF uses Bashar et al.'s AF onset/offset sheet
   (for AF subjects, the waveform holding the onset, scored from onset to offset). Every model runs on the whole
   recording, only windows inside the annotated interval are scored, and F1 is pooled over windows.
-- **MIMIC-III AF** rebuilds exactly as it was scored on 4 Dec 2026: v2.1 98.85, v1 98.00, every network within 0.1.
-- **VitalDB** was first scored at 98.13 (4 Dec 2026). Its ECG comes from VitalDB's per-track CSV service, whose signals
-  now end 10-25 samples earlier; the labels rebuild exactly, but a few 64-beat windows move (459 of 481 cases score as
-  before; cases 387 and 746 hold most of the difference), so v2.1 now scores 97.17. The networks move by 0.06 or less.
+- **MIMIC-III AF** rebuilds exactly as it was first scored on 4 Dec 2026: v2.1 98.85, v1 98.00, every network within 0.1.
+- **VitalDB** was first scored at 98.13 for v2.1 (4 Dec 2026). Its ECG comes from VitalDB's per-track CSV service, whose
+  signals now end 10-25 samples earlier; the labels rebuild exactly, but a few 64-beat windows move (459 of 481 cases score
+  as before; cases 387 and 746 hold most of the difference), so v2.1 now scores 97.17. The networks move by 0.06 or less.
   The figure and tables show the rebuilt values.
 
 ### Running

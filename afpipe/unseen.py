@@ -1,4 +1,4 @@
-"""VitalDB Arrhythmia and MIMIC-III AF: the two databases on which v2.1 was scored once, as unseen data.
+"""VitalDB Arrhythmia and MIMIC-III AF: the two databases on which v2 was scored, as unseen data.
 
     python download.py --db vitaldb mimicaf        # fetch and convert both into data/raw/<db>/
 
@@ -23,7 +23,7 @@ for an AF subject, the waveform holding the onset, scored from onset to offset, 
 listed waveform of that subject, whole record, all non-AF. Written in the IRIDIA-AF layout
 (record_<name>/<name>_ecg_00.h5 and _ecg_labels.csv) with metadata.csv (patient ids) and intervals.csv.
 
-Scoring (v2/reproduce.py): v2.1 runs on the whole recording; only 64-beat windows lying inside the interval count.
+Scoring (v2/reproduce.py): v2 runs on the whole recording; only 64-beat windows lying inside the interval count.
 """
 import csv, json, os, re, shutil, sys, time, urllib.request, zipfile
 from concurrent.futures import ThreadPoolExecutor

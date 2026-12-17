@@ -1,4 +1,7 @@
-"""tenhz-af v2.1: model code (frozen 4 Dec 2026; model.json sha256 f5de2e91...).
+"""tenhz-af v2.2: model code (model.json sha256 3558dfc2...; v2.1 is model_v2.1.json, sha256 f5de2e91...).
+
+v2.2 is v2.1 with its two externally chosen operating-point settings removed: no offset, identity link. Set the
+environment variable TENHZ_AF_V2_MODEL to the path of model_v2.1.json to run v2.1 exactly as released.
 
 Per 64-beat window: one logistic unit on five RR-interval features (weights fitted on MITDB), plus timing evidence from the
 10 Hz min-max stream (how consistently the most negative stored point before each QRS falls at the same time, and how
@@ -16,7 +19,7 @@ from numba import njit
 from afpipe import model, noise, sig
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODEL_FILE = os.path.join(HERE, "model.json")
+MODEL_FILE = os.environ.get("TENHZ_AF_V2_MODEL", os.path.join(HERE, "model.json"))
 AB = json.load(open(MODEL_FILE))
 M = AB["interval_model"]; TM = AB["timing"]; S = M["senior"]; NR = AB["noise_ramp"]
 GUARD = noise.load_guard(os.path.join(HERE, "guard_titen.csv"))
